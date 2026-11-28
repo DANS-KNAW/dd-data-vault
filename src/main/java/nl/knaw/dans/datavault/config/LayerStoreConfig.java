@@ -41,6 +41,9 @@ public class LayerStoreConfig {
     @Valid
     @NotNull
     private LayerArchiverConfig layerArchiver = new LayerArchiverConfig();
+    @Valid
+    @NotNull
+    private LayerReopenerConfig layerReopener = new LayerReopenerConfig();
 
     @JsonIgnore
     @AssertTrue(message = "localTransferRoot of the DMFTAR archiveProvider must not be, or be inside, the stagingRoot")

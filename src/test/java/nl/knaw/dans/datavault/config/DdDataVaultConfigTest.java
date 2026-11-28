@@ -67,6 +67,25 @@ public class DdDataVaultConfigTest {
     public void debug_etc_configuration_can_be_parsed() throws Exception {
         var config = parse(Path.of("src/test/resources/debug-etc/config.yml"));
         assertThat(config.getDataVault().getLayerStore().getLayerArchiver().getMaxParallelArchiveJobs()).isEqualTo(2);
+        assertThat(config.getDataVault().getLayerStore().getLayerReopener().getMaxParallelReopenJobs()).isEqualTo(2);
+        assertThat(config.getDataVault().getLayerStore().getLayerReopener().getRecallCheckInterval()).isEqualTo(Duration.minutes(10));
+    }
+
+    @Test
+    public void layer_reopener_gets_defaults_when_omitted() throws Exception {
+        var debugConfig = Files.readString(Path.of("src/test/resources/debug-etc/config.yml"));
+        var start = debugConfig.indexOf("    layerReopener:");
+        var end = debugConfig.indexOf("      maxRecallWait: 3 days\n", start) + "      maxRecallWait: 3 days\n".length();
+        assertThat(start).isPositive();
+        var file = testDir.resolve("no-reopener.yml");
+        Files.writeString(file, debugConfig.substring(0, start) + debugConfig.substring(end));
+
+        var reopener = parse(file).getDataVault().getLayerStore().getLayerReopener();
+
+        assertThat(reopener.getPollingInterval()).isEqualTo(Duration.seconds(10));
+        assertThat(reopener.getMaxParallelReopenJobs()).isEqualTo(2);
+        assertThat(reopener.getRecallCheckInterval()).isEqualTo(Duration.minutes(10));
+        assertThat(reopener.getMaxRecallWait()).isEqualTo(Duration.days(3));
     }
 
     @Test

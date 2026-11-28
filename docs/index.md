@@ -144,3 +144,14 @@ layer; other jobs do not, unless they are retried after an interruption, because
 restarted, unfinished jobs are picked up again. While a
 [moratorium](#dmftar-optional) on network actions towards the remote archive is in effect, no jobs are started, and a job that runs into the moratorium goes back to
 `PENDING`. A job that fails stays `FAILED`; the layer remains in the staging area and can be archived again via the API.
+
+### Layer reopen jobs
+
+Reopening a layer is also done by a job, recorded in the same `layer_archive_job` table with type `REOPEN` (archive jobs have type `ARCHIVE`). A layer has at most one
+unfinished job at a time, whatever its type: a request to reopen a layer that is still waiting to be archived is refused, and vice versa. Reopen jobs have their own
+polling interval and parallelism limit (`layerStore.layerReopener`). A CLOSED layer is reopened at once. For an ARCHIVED layer whose archive must first be recalled from
+tape (see `recall` in the [DMFTAR](#dmftar-optional) settings), the job requests the recall, enters the phase `RECALLING` and goes back to `PENDING` until the next check
+(`recallCheckInterval`), so that waiting for the recall, which may take hours, does not occupy a worker. Once the archive is on disk, the job enters the phase
+`UNARCHIVING`, downloads and unpacks the layer, and ends in `SUCCESS`. The recall is requested once per job; if it has not completed within `maxRecallWait`, the job
+fails, and a new reopen request requests the recall again. While the layer is being unarchived it remains ARCHIVED, and its files are still read from the archive.
+A reopened layer must be closed and archived again (with overwrite) explicitly.

@@ -216,6 +216,19 @@ dataVault:
       maxParallelArchiveJobs: 2
 
     #
+    # Settings for the jobs that reopen layers. Reopening an archived layer may first require its archive to be recalled (e.g., from tape), which may take hours.
+    #
+    layerReopener:
+      # How often to poll for layer reopen jobs to start.
+      pollingInterval: 10 seconds
+      # The maximum number of layers that are reopened in parallel. Jobs that are waiting for a recall to complete do not count.
+      maxParallelReopenJobs: 2
+      # How long to wait between checks of whether the recall of a layer's archive has completed.
+      recallCheckInterval: 10 minutes
+      # A reopen job fails if the recall of the layer's archive has not completed within this time after it was requested.
+      maxRecallWait: 3 days
+
+    #
     # The service can do the following consistency checks on the layered store:
     #
     # - LAYER_IDS: check that the layer IDs found in the database are the same as the ones found on storage

@@ -30,7 +30,9 @@ import nl.knaw.dans.datavault.config.DdDataVaultConfig;
 import nl.knaw.dans.datavault.core.ConsistencyCheckTaskFactory;
 import nl.knaw.dans.datavault.core.DbBackedLayerArchiver;
 import nl.knaw.dans.datavault.core.ImportJobTaskFactory;
+import nl.knaw.dans.datavault.core.LayerArchiveJob;
 import nl.knaw.dans.datavault.core.LayerArchiveJobTaskFactory;
+import nl.knaw.dans.datavault.core.LayerReopenJobTaskFactory;
 import nl.knaw.dans.datavault.core.LayerThresholdHandler;
 import nl.knaw.dans.datavault.core.OcflRepositoryProvider;
 import nl.knaw.dans.datavault.core.PausableTaskSource;
@@ -125,6 +127,21 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
             new LayerArchiveJobTaskFactory(archiveJobDao, layeredItemStore, layeredItemStore.getLayerConsistencyChecker()),
             new ExecutorServiceTaskScheduler(environment.lifecycle().executorService("archiver-worker")
                 .minThreads(maxParallelArchiveJobs).maxThreads(maxParallelArchiveJobs).build())));
+        var reopenerConfig = layerStoreConfig.getLayerReopener();
+        var maxParallelReopenJobs = reopenerConfig.getMaxParallelReopenJobs();
+        var reopenJobDao = uowFactory.create(LayerArchiveJobDao.class, new Class<?>[] { SessionFactory.class, LayerArchiveJob.Type.class, int.class },
+            new Object[] { hibernateBundle.getSessionFactory(), LayerArchiveJob.Type.REOPEN, maxParallelReopenJobs });
+        reopenJobDao.resetInterruptedJobs();
+        var reopenJobSource = new PausableTaskSource<>(reopenJobDao,
+            () -> archiveProvider instanceof RsyncedDmfTarArchiveProvider provider && provider.isUnderMoratorium());
+        environment.lifecycle().manage(new PollingTaskExecutor<>(
+            "layer-reopener-task-executor",
+            environment.lifecycle().scheduledExecutorService("layer-reopener").build(),
+            reopenerConfig.getPollingInterval().toJavaDuration(),
+            reopenJobSource,
+            new LayerReopenJobTaskFactory(reopenJobDao, layeredItemStore, reopenerConfig),
+            new ExecutorServiceTaskScheduler(environment.lifecycle().executorService("reopener-worker")
+                .minThreads(maxParallelReopenJobs).maxThreads(maxParallelReopenJobs).build())));
         var layerConsistencyChecker = layeredItemStore.getLayerConsistencyChecker();
         var vaultObjectDao = new VaultObjectDao(hibernateBundle.getSessionFactory());
         RepositoryProvider ocflRepositoryProvider = createUnitOfWorkAwareProxy(uowFactory, OcflRepositoryProvider.create(
