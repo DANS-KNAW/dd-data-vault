@@ -95,6 +95,9 @@ public class DdDataVaultConfigTest {
         assertThat(factory.getMaxParallelUnarchive()).isEqualTo(2);
         assertThat(factory.getMoratorium().getTriggerOn()).containsExactly("Connection refused", "Connection timed out");
         assertThat(factory.getMoratorium().getDuration()).isEqualTo(Duration.minutes(15));
+        assertThat(factory.getRecall().getRequestCommand()).isEqualTo("find ${remoteDir}/${name} -type f -print0 | xargs -0 -r daget");
+        assertThat(factory.getRecall().getStatusCommand()).isEqualTo("test -d ${remoteDir}/${name} && dafind ${remoteDir}/${name} -type f ! -state REG ! -state DUL ! -state MIG");
+        assertThat(factory.getRecall().getNotRecalledOn()).containsExactly("\\.dmftar/");
     }
 
     @Test
@@ -127,6 +130,10 @@ public class DdDataVaultConfigTest {
               moratorium:
                 triggerOn: [ 'refused', 'Connection timed out' ]
                 duration: 1 hour
+              recall:
+                requestCommand: "my-recall ${remoteDir}/${name}"
+                statusCommand: "my-status ${remoteDir}/${name}"
+                notRecalledOn: [ 'OFFLINE', '\\(UNM\\)' ]
             """);
 
         var factory = (DmfTarArchiveProviderFactory) parse(file).getDataVault().getLayerStore().getArchiveProvider();
@@ -138,6 +145,29 @@ public class DdDataVaultConfigTest {
         assertThat(factory.getRetry().getBackoff()).isEqualTo(Duration.seconds(5));
         assertThat(factory.getMoratorium().getTriggerOn()).containsExactly("refused", "Connection timed out");
         assertThat(factory.getMoratorium().getDuration()).isEqualTo(Duration.hours(1));
+        assertThat(factory.getRecall().getRequestCommand()).isEqualTo("my-recall ${remoteDir}/${name}");
+        assertThat(factory.getRecall().getStatusCommand()).isEqualTo("my-status ${remoteDir}/${name}");
+        assertThat(factory.getRecall().getNotRecalledOn()).containsExactly("OFFLINE", "\\(UNM\\)");
+    }
+
+    @Test
+    public void invalid_not_recalled_on_regex_is_rejected() throws Exception {
+        var file = debugConfigWithArchiveProvider("invalid-recall-regex.yml", """
+            archiveProvider:
+              type: DMFTAR
+              dmfTarExecutable: /usr/local/bin/dmftar
+              sshExecutable: /usr/bin/ssh
+              host: dmf.example.org
+              user: vault
+              archiveRoot: /remote/archive
+              localTransferRoot: data/vault/transfer
+              recall:
+                notRecalledOn: [ '(OFL' ]
+            """);
+
+        assertThatThrownBy(() -> parse(file))
+            .isInstanceOf(ConfigurationValidationException.class)
+            .hasMessageContaining("notRecalledOn");
     }
 
     private Path configWithTriggers(String name, String triggers) throws IOException {

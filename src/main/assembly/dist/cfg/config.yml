@@ -181,6 +181,17 @@ dataVault:
     #   verifyDownloadedCopy: false
     #   # The maximum number of layers that are unarchived (when reopening them) in parallel. Each needs room for its dmftar in localTransferRoot.
     #   maxParallelUnarchive: 2
+    #   # How to recall the dmftar of an archived layer from tape before the layer is reopened. Both commands are shell commands run on the DMF host
+    #   # over ssh (with sshExecutable) and may use the placeholders above. requestCommand must return as soon as the recall has been requested,
+    #   # without waiting for it to complete. statusCommand must exit with 0; the dmftar is considered recalled when none of the Java regexes
+    #   # in notRecalledOn matches anywhere in its output. The default statusCommand lists the files of the dmftar that are not on disk (any state
+    #   # other than REG, DUL or MIG, e.g., OFL or QUE (queued to be restaged)), and the default notRecalledOn matches any such file, so the layer is only reopened once all files are on disk.
+    #   # (The defaults assume the SURF Data Archive's daget and dafind commands.)
+    #   recall:
+    #     requestCommand: "find ${remoteDir}/${name} -type f -print0 | xargs -0 -r daget"
+    #     statusCommand: "test -d ${remoteDir}/${name} && dafind ${remoteDir}/${name} -type f ! -state REG ! -state DUL ! -state MIG"
+    #     notRecalledOn:
+    #       - '\.dmftar/'
     #   # A failed transfer is retried (resuming where it left off) this many times in total, waiting between attempts.
     #   retry:
     #     maxAttempts: 10

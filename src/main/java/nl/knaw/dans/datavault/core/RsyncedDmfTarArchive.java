@@ -36,9 +36,11 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
+import java.util.regex.Pattern;
 
 /**
  * An {@link Archive} that is a dmftar directory on a remote host, which is not written to the remote host directly by dmftar, but created locally first and then transferred with rsync, so that
@@ -76,6 +78,7 @@ public class RsyncedDmfTarArchive implements Archive {
     private final Path localDmfTar;
     private final Path completeMarker;
     private final Map<String, String> placeholders;
+    private final List<Pattern> notRecalledOn;
 
     public RsyncedDmfTarArchive(long layerId, Archive remoteArchive, DmfTarArchiveProviderFactory config, ExternalCommandRunner commandRunner,
         LocalDmfTarRunner localDmfTarRunner, MoratoriumManager moratoriumManager, Semaphore unarchiveSlots) {
@@ -98,6 +101,7 @@ public class RsyncedDmfTarArchive implements Archive {
             "remoteTransferDir", remoteTransferDir.toString(),
             "localDir", localTransferRoot.toString(),
             "name", name);
+        this.notRecalledOn = config.getRecall().getNotRecalledOnPatterns();
     }
 
     static String quote(Path path) {
@@ -218,6 +222,34 @@ public class RsyncedDmfTarArchive implements Archive {
         finally {
             unarchiveSlots.release();
         }
+    }
+
+    /**
+     * Starts the recall of the dmftar from tape on the DMF host. The recall command is expected to return as soon as the recall has been requested, without waiting for it to complete; use
+     * {@link #isRecalled()} to find out when it has. Requesting a recall again is harmless.
+     *
+     * @throws MoratoriumException    if a moratorium is (or becomes) in effect
+     * @throws CommandFailedException if the recall command keeps failing
+     */
+    @Override
+    public void requestRecall() {
+        runRemote(config.getRecall().getRequestCommand(), "Requesting recall of " + name);
+        log.info("Recall of {} requested", name);
+    }
+
+    /**
+     * Runs the configured status command on the DMF host and concludes that the dmftar is recalled if none of the configured patterns matches its output.
+     *
+     * @throws MoratoriumException    if a moratorium is (or becomes) in effect
+     * @throws CommandFailedException if the status command keeps failing
+     */
+    @Override
+    public boolean isRecalled() {
+        var result = commandRunner.runWithRetry(config.sshCommand(config.getRecall().getStatusCommand()), placeholders, "Checking recall status of " + name, null);
+        var output = result.output();
+        var recalled = notRecalledOn.stream().noneMatch(pattern -> pattern.matcher(output).find());
+        log.debug("{} recalled: {}", name, recalled);
+        return recalled;
     }
 
     @Override
