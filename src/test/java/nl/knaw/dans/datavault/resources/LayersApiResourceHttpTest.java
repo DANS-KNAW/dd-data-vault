@@ -22,14 +22,19 @@ import io.dropwizard.testing.ConfigOverride;
 import io.dropwizard.testing.junit5.DropwizardAppExtension;
 import nl.knaw.dans.datavault.DdDataVaultApplication;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
+import nl.knaw.dans.datavault.core.MoratoriumException;
 import nl.knaw.dans.datavault.db.LayerArchiveJobDao;
 import nl.knaw.dans.layerstore.LayerState;
 import nl.knaw.dans.layerstore.LayeredItemStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import javax.ws.rs.client.Entity;
 import javax.ws.rs.core.MediaType;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -39,6 +44,7 @@ public class LayersApiResourceHttpTest {
     private static final long ID = 42L;
     private static final LayeredItemStore STORE = mock(LayeredItemStore.class);
     private static final LayerArchiveJobDao JOBS = mock(LayerArchiveJobDao.class);
+    private static final LayerArchiveJobDao REOPEN_JOBS = mock(LayerArchiveJobDao.class);
 
     @RegisterExtension
     static final DropwizardAppExtension<Configuration> APP = new DropwizardAppExtension<>(TestApplication.class, null, ConfigOverride.randomPorts());
@@ -47,7 +53,8 @@ public class LayersApiResourceHttpTest {
         @Override
         public void run(Configuration configuration, Environment environment) {
             DdDataVaultApplication.configureObjectMapper(environment.getObjectMapper());
-            environment.jersey().register(new LayersApiResource(STORE, JOBS));
+            environment.jersey().register(new LayersApiResource(STORE, JOBS, REOPEN_JOBS));
+            environment.jersey().register(new MoratoriumExceptionMapper());
         }
     }
 
@@ -80,6 +87,38 @@ public class LayersApiResourceHttpTest {
             assertThat(json.get("status").asText()).isEqualTo("CLOSED");
             assertThat(json.get("sizeInBytes").asLong()).isEqualTo(123L);
             assertThat(json.get("message").asText()).isEqualTo(message);
+        }
+    }
+
+    @Test
+    public void reopen_returns_the_job_as_json_without_absent_properties() throws Exception {
+        var jobId = UUID.randomUUID();
+        when(STORE.getTopLayerId()).thenReturn(ID + 1);
+        when(STORE.getLayerState(ID)).thenReturn(LayerState.ARCHIVED);
+        when(REOPEN_JOBS.registerReopen(ID)).thenReturn(LayerArchiveJob.builder()
+            .id(jobId).layerId(ID).type(LayerArchiveJob.Type.REOPEN).status(LayerArchiveJob.Status.PENDING)
+            .created(OffsetDateTime.parse("2026-11-28T10:00:00+01:00")).build());
+        var target = APP.client().target("http://localhost:" + APP.getLocalPort() + "/layers/" + ID + "/reopen");
+        try (var response = target.request(MediaType.APPLICATION_JSON_TYPE).post(Entity.json(""))) {
+            assertThat(response.getStatus()).isEqualTo(202);
+            var json = APP.getObjectMapper().readTree(response.readEntity(String.class));
+            assertThat(json.get("id").asText()).isEqualTo(jobId.toString());
+            assertThat(json.get("type").asText()).isEqualTo("REOPEN");
+            assertThat(json.get("status").asText()).isEqualTo("PENDING");
+            assertThat(OffsetDateTime.parse(json.get("created").asText())).isAtSameInstantAs(OffsetDateTime.parse("2026-11-28T10:00:00+01:00"));
+            assertThat(json.has("phase")).isFalse();
+            assertThat(json.has("finished")).isFalse();
+        }
+    }
+
+    @Test
+    public void status_of_a_layer_that_cannot_be_determined_during_a_moratorium_is_503_with_retry_after() {
+        when(STORE.getLayerState(ID + 7)).thenThrow(new MoratoriumException(Instant.now().plusSeconds(60)));
+        var target = APP.client().target("http://localhost:" + APP.getLocalPort() + "/layers/" + (ID + 7));
+        try (var response = target.request(MediaType.APPLICATION_JSON_TYPE).get()) {
+            assertThat(response.getStatus()).isEqualTo(503);
+            assertThat(Integer.parseInt(response.getHeaderString("Retry-After"))).isBetween(1, 60);
+            assertThat(response.readEntity(String.class)).contains("suspended until");
         }
     }
 }

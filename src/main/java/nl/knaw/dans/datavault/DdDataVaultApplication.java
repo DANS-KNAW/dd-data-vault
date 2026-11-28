@@ -25,6 +25,7 @@ import io.dropwizard.core.setup.Environment;
 import io.dropwizard.hibernate.HibernateBundle;
 import io.dropwizard.hibernate.UnitOfWorkAwareProxyFactory;
 import lombok.extern.slf4j.Slf4j;
+import nl.knaw.dans.datavault.api.LayerJobDto;
 import nl.knaw.dans.datavault.api.LayerStatusDto;
 import nl.knaw.dans.datavault.config.DdDataVaultConfig;
 import nl.knaw.dans.datavault.core.ConsistencyCheckTaskFactory;
@@ -51,6 +52,7 @@ import nl.knaw.dans.datavault.resources.DefaultApiResource;
 import nl.knaw.dans.datavault.resources.ImportsApiResource;
 import nl.knaw.dans.datavault.resources.ItemstoreApiResource;
 import nl.knaw.dans.datavault.resources.LayersApiResource;
+import nl.knaw.dans.datavault.resources.MoratoriumExceptionMapper;
 import nl.knaw.dans.datavault.resources.ObjectVersionPropertiesApiResource;
 import nl.knaw.dans.datavault.resources.ObjectsApiResource;
 import nl.knaw.dans.datavault.resources.OcflApiResource;
@@ -162,7 +164,8 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
             configuration.getDataVault().getIngest().getInbox(),
             configuration.getDataVault().getIngest().getOutbox()
         ));
-        environment.jersey().register(new LayersApiResource(layeredItemStore, archiveJobDao));
+        environment.jersey().register(new LayersApiResource(layeredItemStore, archiveJobDao, reopenJobDao));
+        environment.jersey().register(new MoratoriumExceptionMapper());
         environment.jersey().register(new ItemstoreApiResource(createUnitOfWorkAwareProxy(uowFactory, layeredItemStore), configuration.getDataVault().getItemstore()));
         environment.jersey().register(new ObjectsApiResource(ocflRepositoryProvider));
         environment.jersey().register(new OcflApiResource(ocflRepositoryProvider));
@@ -203,6 +206,7 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
     public static void configureObjectMapper(ObjectMapper mapper) {
         mapper.registerModule(new JavaTimeModule());
         mapper.addMixIn(LayerStatusDto.class, LayerStatusJsonMixin.class);
+        mapper.addMixIn(LayerJobDto.class, LayerJobJsonMixin.class);
         mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     }
 
