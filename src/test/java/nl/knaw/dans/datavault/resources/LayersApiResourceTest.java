@@ -20,6 +20,7 @@ import nl.knaw.dans.datavault.LayerStatusJsonMixin;
 import nl.knaw.dans.datavault.api.LayerJobDto;
 import nl.knaw.dans.datavault.api.LayerStatusDto;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
+import nl.knaw.dans.datavault.core.MoratoriumException;
 import nl.knaw.dans.datavault.core.LayerArchiveJob.Phase;
 import nl.knaw.dans.datavault.core.LayerArchiveJob.Type;
 import nl.knaw.dans.datavault.db.LayerArchiveJobDao;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.ws.rs.core.Response;
 import java.io.IOException;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -260,5 +262,39 @@ public class LayersApiResourceTest {
         doThrow(new IllegalStateException("Layer 42 already has an unfinished REOPEN job")).when(store).archiveLayer(ID, true);
 
         assertThat(resource.layersIdRearchivePost(ID).getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    public void close_closes_the_layer() throws Exception {
+        assertThat(resource.layersIdClosePost(ID).getStatus()).isEqualTo(200);
+
+        verify(store).closeLayer(ID);
+    }
+
+    @Test
+    public void close_of_unknown_layer_is_404() throws Exception {
+        doThrow(new IllegalArgumentException("No layer found with id 42")).when(store).closeLayer(ID);
+
+        var response = resource.layersIdClosePost(ID);
+
+        assertThat(response.getStatus()).isEqualTo(404);
+        assertThat(response.getEntity()).isEqualTo("No layer found with id 42");
+    }
+
+    @Test
+    public void close_of_layer_that_is_not_open_is_400() throws Exception {
+        doThrow(new IllegalStateException("Layer 42 is in state ARCHIVED")).when(store).closeLayer(ID);
+
+        var response = resource.layersIdClosePost(ID);
+
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(response.getEntity()).isEqualTo("Layer 42 is in state ARCHIVED");
+    }
+
+    @Test
+    public void close_during_a_moratorium_is_left_to_the_exception_mapper() throws Exception {
+        doThrow(new MoratoriumException(Instant.now())).when(store).closeLayer(ID);
+
+        assertThatThrownBy(() -> resource.layersIdClosePost(ID)).isInstanceOf(MoratoriumException.class);
     }
 }

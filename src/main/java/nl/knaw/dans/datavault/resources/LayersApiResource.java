@@ -70,6 +70,12 @@ public class LayersApiResource implements LayersApi {
             layeredItemStore.closeLayer(layerId);
             return Response.status(OK).build();
         }
+        catch (IllegalArgumentException e) {
+            return textResponse(NOT_FOUND, e.getMessage());
+        }
+        catch (IllegalStateException e) {
+            return textResponse(BAD_REQUEST, e.getMessage());
+        }
         catch (IOException e) {
             throw new RuntimeException(e);
         }
