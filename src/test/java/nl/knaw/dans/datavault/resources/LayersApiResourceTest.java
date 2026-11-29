@@ -17,8 +17,11 @@ package nl.knaw.dans.datavault.resources;
 
 import io.dropwizard.jackson.Jackson;
 import nl.knaw.dans.datavault.LayerStatusJsonMixin;
+import nl.knaw.dans.datavault.api.LayerJobDto;
 import nl.knaw.dans.datavault.api.LayerStatusDto;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
+import nl.knaw.dans.datavault.core.LayerArchiveJob.Phase;
+import nl.knaw.dans.datavault.core.LayerArchiveJob.Type;
 import nl.knaw.dans.datavault.db.LayerArchiveJobDao;
 import nl.knaw.dans.layerstore.LayerState;
 import nl.knaw.dans.layerstore.LayeredItemStore;
@@ -26,7 +29,9 @@ import org.junit.jupiter.api.Test;
 
 import javax.ws.rs.core.Response;
 import java.io.IOException;
+import java.time.OffsetDateTime;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -39,9 +44,11 @@ import static org.mockito.Mockito.when;
 
 public class LayersApiResourceTest {
     private static final long ID = 42L;
+    private static final UUID JOB_ID = UUID.randomUUID();
     private final LayeredItemStore store = mock(LayeredItemStore.class);
     private final LayerArchiveJobDao jobs = mock(LayerArchiveJobDao.class);
-    private final LayersApiResource resource = new LayersApiResource(store, jobs);
+    private final LayerArchiveJobDao reopenJobs = mock(LayerArchiveJobDao.class);
+    private final LayersApiResource resource = new LayersApiResource(store, jobs, reopenJobs);
 
     @Test
     public void id_returns_open_and_closed_status_with_size() throws Exception {
@@ -76,7 +83,8 @@ public class LayersApiResourceTest {
         when(jobs.findLatestByLayer(ID)).thenReturn(Optional.of(job(LayerArchiveJob.Status.FAILED, "failure")));
         assertStatus(resource.layersIdGet(ID), 200, "CLOSED", 99L, "failure");
 
-        for (var status : new LayerArchiveJob.Status[] { LayerArchiveJob.Status.PENDING, LayerArchiveJob.Status.RUNNING, LayerArchiveJob.Status.SUCCESS }) {
+        for (var status : new LayerArchiveJob.Status[] { LayerArchiveJob.Status.PENDING, LayerArchiveJob.Status.RUNNING,
+            LayerArchiveJob.Status.SUCCESS }) {
             when(jobs.findLatestByLayer(ID)).thenReturn(Optional.of(job(status, "old failure")));
             assertStatus(resource.layersIdGet(ID), 200, "CLOSED", 99L, null);
         }
@@ -85,12 +93,90 @@ public class LayersApiResourceTest {
     }
 
     @Test
-    public void archived_layer_has_no_size_or_failure_message_and_does_not_read_them() throws Exception {
+    public void archived_layer_has_no_size_or_failure_message() throws Exception {
         when(store.getLayerState(ID)).thenReturn(LayerState.ARCHIVED);
+        when(jobs.findLatestByLayer(ID)).thenReturn(Optional.of(job(LayerArchiveJob.Status.FAILED, "old failure")));
 
         assertStatus(resource.layersIdGet(ID), 200, "ARCHIVED", null, null);
         verify(store, never()).getLayerSizeInBytes(ID);
-        verify(jobs, never()).findLatestByLayer(ID);
+    }
+
+    @Test
+    public void status_includes_the_latest_job_with_type_and_phase() throws Exception {
+        var created = OffsetDateTime.parse("2026-11-28T10:00:00+01:00");
+        when(store.getLayerState(ID)).thenReturn(LayerState.ARCHIVED);
+        when(jobs.findLatestByLayer(ID)).thenReturn(Optional.of(LayerArchiveJob.builder()
+            .id(JOB_ID).layerId(ID).type(Type.REOPEN).status(LayerArchiveJob.Status.PENDING).phase(Phase.RECALLING)
+            .created(created).recallRequested(created.plusMinutes(1)).notBefore(created.plusMinutes(11)).attempts(1).message("Waiting").build()));
+
+        var job = ((LayerStatusDto) resource.layersIdGet(ID).getEntity()).getLatestJob();
+
+        assertThat(job.getId()).isEqualTo(JOB_ID);
+        assertThat(job.getLayerId()).isEqualTo(ID);
+        assertThat(job.getType()).isEqualTo(LayerJobDto.TypeEnum.REOPEN);
+        assertThat(job.getStatus()).isEqualTo(LayerJobDto.StatusEnum.PENDING);
+        assertThat(job.getPhase()).isEqualTo(LayerJobDto.PhaseEnum.RECALLING);
+        assertThat(job.getCreated()).isEqualTo(created);
+        assertThat(job.getRecallRequested()).isEqualTo(created.plusMinutes(1));
+        assertThat(job.getNotBefore()).isEqualTo(created.plusMinutes(11));
+        assertThat(job.getAttempts()).isEqualTo(1);
+        assertThat(job.getMessage()).isEqualTo("Waiting");
+    }
+
+    @Test
+    public void reopen_registers_a_reopen_job_for_a_closed_or_archived_layer() {
+        when(store.getTopLayerId()).thenReturn(ID + 1);
+        when(reopenJobs.registerReopen(ID)).thenReturn(LayerArchiveJob.builder()
+            .id(JOB_ID).layerId(ID).type(Type.REOPEN).status(LayerArchiveJob.Status.PENDING).build());
+        for (var state : new LayerState[] { LayerState.CLOSED, LayerState.ARCHIVED }) {
+            when(store.getLayerState(ID)).thenReturn(state);
+
+            var response = resource.layersIdReopenPost(ID);
+
+            assertThat(response.getStatus()).isEqualTo(202);
+            var job = (LayerJobDto) response.getEntity();
+            assertThat(job.getId()).isEqualTo(JOB_ID);
+            assertThat(job.getType()).isEqualTo(LayerJobDto.TypeEnum.REOPEN);
+            assertThat(job.getStatus()).isEqualTo(LayerJobDto.StatusEnum.PENDING);
+        }
+        verify(jobs, never()).registerReopen(ID);
+    }
+
+    @Test
+    public void reopen_refuses_the_top_layer_and_an_open_layer() {
+        when(store.getTopLayerId()).thenReturn(ID);
+        var top = resource.layersIdReopenPost(ID);
+        assertThat(top.getStatus()).isEqualTo(400);
+        assertThat(top.getEntity()).asString().contains("top layer");
+
+        when(store.getTopLayerId()).thenReturn(ID + 1);
+        when(store.getLayerState(ID)).thenReturn(LayerState.OPEN);
+        var open = resource.layersIdReopenPost(ID);
+        assertThat(open.getStatus()).isEqualTo(400);
+        assertThat(open.getEntity()).asString().contains("already OPEN");
+
+        verify(reopenJobs, never()).registerReopen(ID);
+    }
+
+    @Test
+    public void reopen_returns_404_for_an_unknown_layer() {
+        when(store.getTopLayerId()).thenReturn(ID + 1);
+        when(store.getLayerState(ID)).thenThrow(new IllegalArgumentException("No layer found with id " + ID));
+
+        assertThat(resource.layersIdReopenPost(ID).getStatus()).isEqualTo(404);
+        verify(reopenJobs, never()).registerReopen(ID);
+    }
+
+    @Test
+    public void reopen_returns_409_if_the_layer_has_an_unfinished_job_of_another_type() {
+        when(store.getTopLayerId()).thenReturn(ID + 1);
+        when(store.getLayerState(ID)).thenReturn(LayerState.CLOSED);
+        when(reopenJobs.registerReopen(ID)).thenThrow(new IllegalStateException("Layer 42 already has an unfinished ARCHIVE job"));
+
+        var response = resource.layersIdReopenPost(ID);
+
+        assertThat(response.getStatus()).isEqualTo(409);
+        assertThat(response.getEntity()).asString().contains("unfinished ARCHIVE job");
     }
 
     @Test
@@ -99,7 +185,6 @@ public class LayersApiResourceTest {
         when(store.getLayerSizeInBytes(ID)).thenReturn(99L);
 
         assertStatus(resource.layersIdGet(ID), 200, "ARCHIVED", null, null);
-        verify(jobs, never()).findLatestByLayer(ID);
     }
 
     @Test
@@ -109,7 +194,6 @@ public class LayersApiResourceTest {
             doThrow(exception).when(store).getLayerSizeInBytes(ID);
             assertStatus(resource.layersIdGet(ID), 200, "ARCHIVED", null, null);
         }
-        verify(jobs, never()).findLatestByLayer(ID);
     }
 
     @Test
@@ -147,6 +231,7 @@ public class LayersApiResourceTest {
         assertThat(archived.has("sizeInBytes")).isTrue();
         assertThat(archived.get("sizeInBytes").isNull()).isTrue();
         assertThat(archived.has("message")).isFalse();
+        assertThat(archived.has("latestJob")).isFalse();
 
         when(store.getLayerState(ID)).thenReturn(LayerState.CLOSED);
         when(store.getLayerSizeInBytes(ID)).thenReturn(123L);
@@ -168,5 +253,12 @@ public class LayersApiResourceTest {
         assertThat(dto.getStatus().name()).isEqualTo(state);
         assertThat(dto.getSizeInBytes()).isEqualTo(size);
         assertThat(dto.getMessage()).isEqualTo(message);
+    }
+
+    @Test
+    public void rearchive_is_refused_while_layer_has_unfinished_reopen_job() {
+        doThrow(new IllegalStateException("Layer 42 already has an unfinished REOPEN job")).when(store).archiveLayer(ID, true);
+
+        assertThat(resource.layersIdRearchivePost(ID).getStatus()).isEqualTo(409);
     }
 }

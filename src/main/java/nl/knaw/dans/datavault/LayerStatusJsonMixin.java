@@ -16,6 +16,7 @@
 package nl.knaw.dans.datavault;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import nl.knaw.dans.datavault.api.LayerJobDto;
 
 public abstract class LayerStatusJsonMixin {
     @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -23,4 +24,7 @@ public abstract class LayerStatusJsonMixin {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public abstract String getMessage();
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public abstract LayerJobDto getLatestJob();
 }

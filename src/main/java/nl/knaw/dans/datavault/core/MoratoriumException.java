@@ -15,13 +15,22 @@
  */
 package nl.knaw.dans.datavault.core;
 
+import lombok.Getter;
+
 import java.time.Instant;
 
 /**
  * Thrown when a network action towards the remote archive is attempted while a moratorium is in effect.
  */
+@Getter
 public class MoratoriumException extends RuntimeException {
+    /**
+     * The time at which the moratorium ends.
+     */
+    private final Instant until;
+
     public MoratoriumException(Instant until) {
         super("Network actions towards the remote archive are suspended until " + until);
+        this.until = until;
     }
 }

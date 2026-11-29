@@ -42,7 +42,7 @@ This service has the following interfaces:
 * _Purpose_: to create DMFTAR archives in the [SURF Data Archive]{:target=_blank}. The `localTransferRoot` setting of the archive provider specifies the
   local directory in which dmftar directories are created before being transferred (with `rsync`, configurable) to the archive, and into which they are fetched
   before being unpacked. When a layer is archived, its dmftar directory is first created locally, then rsynced to a `<name>.partial` directory in the
-  remote archive root, verified there, and only then moved into place; afterwards the local copy is removed. Interrupted transfers are retried and resumed. When a layer is reopened, the dmftar directory is rsynced into `localTransferRoot` (resuming any partial download), optionally verified locally (`verifyDownloadedCopy`), extracted into the staging area and then removed locally; at most `maxParallelUnarchive` layers are unarchived at the same time. The `rsync`, `ssh` (verify), retry and moratorium settings are documented in the configuration file. This interface is optional because
+  remote archive root, verified there, and only then moved into place; afterwards the local copy is removed. Interrupted transfers are retried and resumed. When a layer is reopened, the dmftar directory is rsynced into `localTransferRoot` (resuming any partial download), optionally verified locally (`verifyDownloadedCopy`), extracted into the staging area and then removed locally; at most `maxParallelUnarchive` layers are unarchived at the same time. Because DMF may have migrated the dmftar to tape, it can first be recalled to disk on the DMF host: the `recall.requestCommand` (by default `daget` on all files of the dmftar) requests the recall, and `recall.statusCommand` (by default `dafind`, listing the files that are not in state REG, DUL or MIG) is used to check whether all files are back on disk, so that waiting for a recall that may take hours does not tie up a connection or an unarchive slot. The `rsync`, `ssh` (verify), recall, retry and moratorium settings are documented in the configuration file. While a moratorium is in effect, API requests that need the remote archive (for example, the status of an ARCHIVED layer) are answered with `503 Service Unavailable` and a `Retry-After` header giving the number of seconds until the moratorium ends; clients should not retry earlier. This interface is optional because
   it is only used if the DMFTAR archive provider has been configured. (The other archive providers use Java code to create the archives and do not require an
   external interface.)
 
@@ -144,3 +144,22 @@ layer; other jobs do not, unless they are retried after an interruption, because
 restarted, unfinished jobs are picked up again. While a
 [moratorium](#dmftar-optional) on network actions towards the remote archive is in effect, no jobs are started, and a job that runs into the moratorium goes back to
 `PENDING`. A job that fails stays `FAILED`; the layer remains in the staging area and can be archived again via the API.
+
+### Layer reopen jobs
+
+Reopening a layer is also done by a job, recorded in the same `layer_archive_job` table with type `REOPEN` (archive jobs have type `ARCHIVE`). A layer has at most one
+unfinished job at a time, whatever its type: a request to reopen a layer that is still waiting to be archived is refused, and vice versa. Reopen jobs have their own
+polling interval and parallelism limit (`layerStore.layerReopener`). A CLOSED layer is reopened at once. For an ARCHIVED layer whose archive must first be recalled from
+tape (see `recall` in the [DMFTAR](#dmftar-optional) settings), the job requests the recall, enters the phase `RECALLING` and goes back to `PENDING` until the next check
+(`recallCheckInterval`), so that waiting for the recall, which may take hours, does not occupy a worker. Once the archive is on disk, the job enters the phase
+`UNARCHIVING`, downloads and unpacks the layer, and ends in `SUCCESS`. The recall is requested once per job; if it has not completed within `maxRecallWait`, the job
+fails, and a new reopen request requests the recall again. If the archive was recalled, but has been migrated back to tape before it could be unarchived (e.g., because
+the service was stopped for a long time), the job does not request a second recall, but fails once `maxRecallWait` has passed since the first request; request the
+reopen again to recover. While the layer is being unarchived it remains ARCHIVED. As for any ARCHIVED layer, only files whose content is stored in the database can
+then be read; the service does not read files from archives.
+A reopened layer must be closed and archived again (with overwrite) explicitly.
+
+A reopen is requested with `POST /layers/{layerId}/reopen` of the [API](./to-api.md) or with `data-vault layer reopen <ID>`. The request returns the job at once
+(`202`); it is refused with `400` for the top layer or a layer that is already OPEN, and with `409` if the layer has an unfinished archive job. Requesting a reopen
+again while a reopen job is unfinished returns that job. The status of a layer (`GET /layers/{layerId}` or `data-vault layer status <ID>`) includes its latest job
+(`latestJob`) with the type, status, phase, the time of the recall request and, while the job waits for a recall, the time of the next check (`notBefore`).

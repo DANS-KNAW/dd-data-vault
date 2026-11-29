@@ -17,26 +17,34 @@ package nl.knaw.dans.datavault.resources;
 
 import io.dropwizard.hibernate.UnitOfWork;
 import lombok.AllArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import nl.knaw.dans.datavault.Conversions;
 import nl.knaw.dans.datavault.api.LayerStatusDto;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
 import nl.knaw.dans.datavault.db.LayerArchiveJobDao;
 import nl.knaw.dans.layerstore.LayerState;
 import nl.knaw.dans.layerstore.LayeredItemStore;
+import org.mapstruct.factory.Mappers;
 
+import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.io.IOException;
 
 import static javax.ws.rs.core.Response.Status.ACCEPTED;
+import static javax.ws.rs.core.Response.Status.BAD_REQUEST;
 import static javax.ws.rs.core.Response.Status.CONFLICT;
 import static javax.ws.rs.core.Response.Status.CREATED;
 import static javax.ws.rs.core.Response.Status.INTERNAL_SERVER_ERROR;
 import static javax.ws.rs.core.Response.Status.NOT_FOUND;
 import static javax.ws.rs.core.Response.Status.OK;
 
+@Slf4j
 @AllArgsConstructor
 public class LayersApiResource implements LayersApi {
+    private final Conversions conversions = Mappers.getMapper(Conversions.class);
     private final LayeredItemStore layeredItemStore;
     private final LayerArchiveJobDao archiveJobDao;
+    private final LayerArchiveJobDao reopenJobDao;
 
     /*
      * The @UnitOfWork annotation will do no good here, as the archiving process is off-loaded to a separate thread. The part that interacts with the database is the LayerConsistencyChecker which
@@ -90,11 +98,38 @@ public class LayersApiResource implements LayersApi {
         catch (IllegalArgumentException e) {
             return Response.status(Response.Status.NOT_FOUND).build();
         }
+        catch (IllegalStateException e) {
+            return Response.status(CONFLICT).build();
+        }
     }
 
+    /*
+     * Only registers a reopen job; the reopening itself, which may involve waiting for a recall from tape, is done by the reopen job executor.
+     */
     @Override
     public Response layersIdReopenPost(Long layerId) {
-        return null;
+        try {
+            if (layerId.equals(layeredItemStore.getTopLayerId())) {
+                return textResponse(BAD_REQUEST, "Layer " + layerId + " is the top layer, which cannot be reopened");
+            }
+            var state = layeredItemStore.getLayerState(layerId);
+            if (state == LayerState.OPEN) {
+                return textResponse(BAD_REQUEST, "Layer " + layerId + " is already OPEN");
+            }
+            var job = reopenJobDao.registerReopen(layerId);
+            log.info("Layer {} (state {}) scheduled for reopening in job {}", layerId, state, job.getId());
+            return Response.status(ACCEPTED).entity(conversions.convert(job)).build();
+        }
+        catch (IllegalArgumentException e) {
+            return textResponse(NOT_FOUND, e.getMessage());
+        }
+        catch (IllegalStateException e) {
+            return textResponse(CONFLICT, e.getMessage());
+        }
+    }
+
+    private static Response textResponse(Response.Status status, String message) {
+        return Response.status(status).entity(message).type(MediaType.TEXT_PLAIN_TYPE).build();
     }
 
     @Override
@@ -150,8 +185,10 @@ public class LayersApiResource implements LayersApi {
         }
         var result = new LayerStatusDto().layerId(layerId)
             .status(LayerStatusDto.StatusEnum.valueOf(state.name())).sizeInBytes(size);
+        var latestJob = archiveJobDao.findLatestByLayer(layerId);
+        latestJob.ifPresent(job -> result.latestJob(conversions.convert(job)));
         if (state != LayerState.ARCHIVED) {
-            archiveJobDao.findLatestByLayer(layerId)
+            latestJob
                 .filter(job -> job.getStatus() == LayerArchiveJob.Status.FAILED)
                 .ifPresent(job -> result.message(job.getMessage()));
         }

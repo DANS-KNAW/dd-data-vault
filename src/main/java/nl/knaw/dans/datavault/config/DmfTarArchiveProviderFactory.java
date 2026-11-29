@@ -77,6 +77,11 @@ public class DmfTarArchiveProviderFactory implements ArchiveProviderFactory {
     @Min(1)
     private int maxParallelUnarchive = 2;
 
+    // How to recall a dmftar from tape on the DMF host before a layer is reopened
+    @Valid
+    @NotNull
+    private RecallConfig recall = new RecallConfig();
+
     @Valid
     @NotNull
     private RetryConfig retry = new RetryConfig();

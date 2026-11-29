@@ -18,7 +18,10 @@ package nl.knaw.dans.datavault.db;
 import io.dropwizard.testing.junit5.DAOTestExtension;
 import io.dropwizard.testing.junit5.DropwizardExtensionsSupport;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
+import nl.knaw.dans.datavault.core.LayerArchiveJob.Phase;
 import nl.knaw.dans.datavault.core.LayerArchiveJob.Status;
+import nl.knaw.dans.datavault.core.LayerArchiveJob.Type;
+import org.hibernate.context.internal.ManagedSessionContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +29,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import javax.persistence.PersistenceException;
 import java.time.OffsetDateTime;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -38,11 +43,13 @@ public class LayerArchiveJobDaoTest {
         .build();
 
     private LayerArchiveJobDao dao;
+    private LayerArchiveJobDao reopenDao;
 
     @BeforeEach
     public void setUp() {
         daoTestRule.getSessionFactory().getCurrentSession().beginTransaction();
         dao = new LayerArchiveJobDao(daoTestRule.getSessionFactory(), 2);
+        reopenDao = new LayerArchiveJobDao(daoTestRule.getSessionFactory(), Type.REOPEN, 1);
     }
 
     @Test
@@ -249,6 +256,181 @@ public class LayerArchiveJobDaoTest {
         var registeredAgain = dao.register(1L, true);
         assertThat(registeredAgain.getId()).isEqualTo(j3.getId());
         assertThat(registeredAgain.isOverwrite()).isTrue();
+    }
+
+    @Test
+    public void register_creates_archive_job() {
+        assertThat(dao.register(1L, false).getType()).isEqualTo(Type.ARCHIVE);
+    }
+
+    @Test
+    public void registerReopen_creates_pending_reopen_job() {
+        var job = reopenDao.registerReopen(1L);
+
+        assertThat(job.getType()).isEqualTo(Type.REOPEN);
+        assertThat(job.getStatus()).isEqualTo(Status.PENDING);
+        assertThat(job.getActiveLayerId()).isEqualTo(1L);
+        assertThat(job.getPhase()).isNull();
+        assertThat(job.getRecallRequested()).isNull();
+    }
+
+    @Test
+    public void registerReopen_returns_existing_unfinished_reopen_job_for_same_layer() {
+        var first = reopenDao.registerReopen(1L);
+
+        assertThat(reopenDao.registerReopen(1L).getId()).isEqualTo(first.getId());
+        assertThat(dao.list()).hasSize(1);
+    }
+
+    @Test
+    public void registerReopen_fails_while_layer_has_unfinished_archive_job() {
+        dao.register(1L, false);
+
+        assertThatThrownBy(() -> reopenDao.registerReopen(1L))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("unfinished ARCHIVE job");
+    }
+
+    @Test
+    public void register_fails_while_layer_has_unfinished_reopen_job() {
+        reopenDao.registerReopen(1L);
+
+        assertThatThrownBy(() -> dao.register(1L, true))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("unfinished REOPEN job");
+    }
+
+    @Test
+    public void register_succeeds_after_reopen_job_has_finished() {
+        var reopen = reopenDao.registerReopen(1L);
+        reopenDao.finish(reopen.getId(), Status.SUCCESS, null);
+
+        assertThat(dao.register(1L, true).getType()).isEqualTo(Type.ARCHIVE);
+    }
+
+    @Test
+    public void each_dao_only_hands_out_jobs_of_its_source_type() {
+        var archiveJob = dao.register(1L, false);
+        var reopenJob = reopenDao.registerReopen(2L);
+
+        assertThat(dao.nextInputs()).extracting(LayerArchiveJob::getId).containsExactly(archiveJob.getId());
+        assertThat(reopenDao.nextInputs()).extracting(LayerArchiveJob::getId).containsExactly(reopenJob.getId());
+    }
+
+    @Test
+    public void parallelism_limit_is_per_source_type() {
+        dao.register(1L, false);
+        dao.register(2L, false);
+        dao.nextInputs();
+        var reopenJob = reopenDao.registerReopen(3L);
+        reopenDao.registerReopen(4L);
+
+        // Two archive jobs running do not keep the reopen DAO from handing out its single slot
+        assertThat(reopenDao.nextInputs()).extracting(LayerArchiveJob::getId).containsExactly(reopenJob.getId());
+        assertThat(reopenDao.nextInputs()).isEmpty();
+    }
+
+    @Test
+    public void requeued_job_is_not_handed_out_before_not_before() {
+        var job = reopenDao.registerReopen(1L);
+        reopenDao.nextInputs();
+
+        reopenDao.requeue(job.getId(), "waiting", OffsetDateTime.now().plusHours(1));
+
+        assertThat(reopenDao.nextInputs()).isEmpty();
+        assertThat(reopenDao.find(job.getId())).get().satisfies(found -> {
+            assertThat(found.getStatus()).isEqualTo(Status.PENDING);
+            assertThat(found.getMessage()).isEqualTo("waiting");
+            assertThat(found.getAttempts()).isZero();
+        });
+
+        reopenDao.find(job.getId()).orElseThrow().setNotBefore(OffsetDateTime.now().minusSeconds(1));
+
+        assertThat(reopenDao.nextInputs()).extracting(LayerArchiveJob::getId).containsExactly(job.getId());
+    }
+
+    @Test
+    public void requeue_without_not_before_clears_it() {
+        var job = reopenDao.registerReopen(1L);
+        reopenDao.nextInputs();
+        reopenDao.requeue(job.getId(), "waiting", OffsetDateTime.now().plusHours(1));
+        reopenDao.find(job.getId()).orElseThrow().setNotBefore(OffsetDateTime.now().minusSeconds(1));
+        reopenDao.nextInputs();
+
+        reopenDao.requeue(job.getId(), "moratorium");
+
+        assertThat(reopenDao.find(job.getId())).get().extracting(LayerArchiveJob::getNotBefore).isNull();
+    }
+
+    @Test
+    public void recallRequested_puts_job_in_recalling_phase() {
+        var job = reopenDao.registerReopen(1L);
+        var when = OffsetDateTime.parse("2026-01-01T00:00:00Z");
+
+        reopenDao.recallRequested(job.getId(), when);
+
+        assertThat(reopenDao.find(job.getId())).get().satisfies(found -> {
+            assertThat(found.getPhase()).isEqualTo(Phase.RECALLING);
+            assertThat(found.getRecallRequested()).isEqualTo(when);
+        });
+    }
+
+    @Test
+    public void resetInterruptedJobs_only_resets_jobs_of_the_source_type() {
+        dao.register(1L, false);
+        dao.nextInputs();
+        reopenDao.registerReopen(2L);
+        reopenDao.nextInputs();
+
+        reopenDao.resetInterruptedJobs();
+
+        assertThat(dao.findByStatus(Status.PENDING)).extracting(LayerArchiveJob::getLayerId).containsExactly(2L);
+        assertThat(dao.findByStatus(Status.RUNNING)).extracting(LayerArchiveJob::getLayerId).containsExactly(1L);
+    }
+
+    @Test
+    public void starting_a_job_clears_not_before() {
+        var job = reopenDao.registerReopen(1L);
+        reopenDao.nextInputs();
+        reopenDao.requeue(job.getId(), "waiting", OffsetDateTime.now().minusSeconds(1));
+
+        assertThat(reopenDao.nextInputs()).singleElement().extracting(LayerArchiveJob::getNotBefore).isNull();
+
+        reopenDao.finish(job.getId(), Status.SUCCESS, null);
+        assertThat(reopenDao.find(job.getId())).get().extracting(LayerArchiveJob::getNotBefore).isNull();
+    }
+
+    @Test
+    public void registering_fails_when_another_job_for_the_layer_is_registered_at_the_same_time() throws Exception {
+        var sessionFactory = daoTestRule.getSessionFactory();
+        // Not committed yet, so not visible to the other thread
+        reopenDao.registerReopen(1L);
+
+        var archiveRegistration = CompletableFuture.supplyAsync(() -> {
+            try (var session = sessionFactory.openSession()) {
+                ManagedSessionContext.bind(session);
+                session.beginTransaction();
+                try {
+                    dao.register(1L, false);
+                    return null;
+                }
+                catch (Exception e) {
+                    return e;
+                }
+                finally {
+                    session.getTransaction().rollback();
+                    ManagedSessionContext.unbind(sessionFactory);
+                }
+            }
+        });
+        // Give the other thread the time to conclude that there is no unfinished job; it then waits for this transaction
+        Thread.sleep(300);
+        sessionFactory.getCurrentSession().getTransaction().commit();
+        sessionFactory.getCurrentSession().beginTransaction();
+
+        assertThat(archiveRegistration.get(10, TimeUnit.SECONDS))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("registered at the same time");
     }
 
     @AfterEach

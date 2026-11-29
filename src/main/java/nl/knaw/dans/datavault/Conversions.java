@@ -19,8 +19,10 @@ import nl.knaw.dans.datavault.api.ConsistencyCheckRequestDto;
 import nl.knaw.dans.datavault.api.ConsistencyCheckResultDto;
 import nl.knaw.dans.datavault.api.ImportCommandDto;
 import nl.knaw.dans.datavault.api.ImportJobStatusDto;
+import nl.knaw.dans.datavault.api.LayerJobDto;
 import nl.knaw.dans.datavault.core.ConsistencyCheck;
 import nl.knaw.dans.datavault.core.ImportJob;
+import nl.knaw.dans.datavault.core.LayerArchiveJob;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
@@ -36,6 +38,8 @@ public interface Conversions {
     ConsistencyCheck.Type convert(ConsistencyCheckRequestDto.TypeEnum type);
 
     ConsistencyCheckResultDto convert(ConsistencyCheck check);
+
+    LayerJobDto convert(LayerArchiveJob job);
 
     // The following properties are ignored because they are either auto-generated or set by the application logic
     @Mapping(target = "id", ignore = true)

@@ -25,12 +25,15 @@ import io.dropwizard.core.setup.Environment;
 import io.dropwizard.hibernate.HibernateBundle;
 import io.dropwizard.hibernate.UnitOfWorkAwareProxyFactory;
 import lombok.extern.slf4j.Slf4j;
+import nl.knaw.dans.datavault.api.LayerJobDto;
 import nl.knaw.dans.datavault.api.LayerStatusDto;
 import nl.knaw.dans.datavault.config.DdDataVaultConfig;
 import nl.knaw.dans.datavault.core.ConsistencyCheckTaskFactory;
 import nl.knaw.dans.datavault.core.DbBackedLayerArchiver;
 import nl.knaw.dans.datavault.core.ImportJobTaskFactory;
+import nl.knaw.dans.datavault.core.LayerArchiveJob;
 import nl.knaw.dans.datavault.core.LayerArchiveJobTaskFactory;
+import nl.knaw.dans.datavault.core.LayerReopenJobTaskFactory;
 import nl.knaw.dans.datavault.core.LayerThresholdHandler;
 import nl.knaw.dans.datavault.core.OcflRepositoryProvider;
 import nl.knaw.dans.datavault.core.PausableTaskSource;
@@ -49,6 +52,7 @@ import nl.knaw.dans.datavault.resources.DefaultApiResource;
 import nl.knaw.dans.datavault.resources.ImportsApiResource;
 import nl.knaw.dans.datavault.resources.ItemstoreApiResource;
 import nl.knaw.dans.datavault.resources.LayersApiResource;
+import nl.knaw.dans.datavault.resources.MoratoriumExceptionMapper;
 import nl.knaw.dans.datavault.resources.ObjectVersionPropertiesApiResource;
 import nl.knaw.dans.datavault.resources.ObjectsApiResource;
 import nl.knaw.dans.datavault.resources.OcflApiResource;
@@ -125,6 +129,21 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
             new LayerArchiveJobTaskFactory(archiveJobDao, layeredItemStore, layeredItemStore.getLayerConsistencyChecker()),
             new ExecutorServiceTaskScheduler(environment.lifecycle().executorService("archiver-worker")
                 .minThreads(maxParallelArchiveJobs).maxThreads(maxParallelArchiveJobs).build())));
+        var reopenerConfig = layerStoreConfig.getLayerReopener();
+        var maxParallelReopenJobs = reopenerConfig.getMaxParallelReopenJobs();
+        var reopenJobDao = uowFactory.create(LayerArchiveJobDao.class, new Class<?>[] { SessionFactory.class, LayerArchiveJob.Type.class, int.class },
+            new Object[] { hibernateBundle.getSessionFactory(), LayerArchiveJob.Type.REOPEN, maxParallelReopenJobs });
+        reopenJobDao.resetInterruptedJobs();
+        var reopenJobSource = new PausableTaskSource<>(reopenJobDao,
+            () -> archiveProvider instanceof RsyncedDmfTarArchiveProvider provider && provider.isUnderMoratorium());
+        environment.lifecycle().manage(new PollingTaskExecutor<>(
+            "layer-reopener-task-executor",
+            environment.lifecycle().scheduledExecutorService("layer-reopener").build(),
+            reopenerConfig.getPollingInterval().toJavaDuration(),
+            reopenJobSource,
+            new LayerReopenJobTaskFactory(reopenJobDao, layeredItemStore, reopenerConfig),
+            new ExecutorServiceTaskScheduler(environment.lifecycle().executorService("reopener-worker")
+                .minThreads(maxParallelReopenJobs).maxThreads(maxParallelReopenJobs).build())));
         var layerConsistencyChecker = layeredItemStore.getLayerConsistencyChecker();
         var vaultObjectDao = new VaultObjectDao(hibernateBundle.getSessionFactory());
         RepositoryProvider ocflRepositoryProvider = createUnitOfWorkAwareProxy(uowFactory, OcflRepositoryProvider.create(
@@ -145,7 +164,8 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
             configuration.getDataVault().getIngest().getInbox(),
             configuration.getDataVault().getIngest().getOutbox()
         ));
-        environment.jersey().register(new LayersApiResource(layeredItemStore, archiveJobDao));
+        environment.jersey().register(new LayersApiResource(layeredItemStore, archiveJobDao, reopenJobDao));
+        environment.jersey().register(new MoratoriumExceptionMapper());
         environment.jersey().register(new ItemstoreApiResource(createUnitOfWorkAwareProxy(uowFactory, layeredItemStore), configuration.getDataVault().getItemstore()));
         environment.jersey().register(new ObjectsApiResource(ocflRepositoryProvider));
         environment.jersey().register(new OcflApiResource(ocflRepositoryProvider));
@@ -186,6 +206,7 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
     public static void configureObjectMapper(ObjectMapper mapper) {
         mapper.registerModule(new JavaTimeModule());
         mapper.addMixIn(LayerStatusDto.class, LayerStatusJsonMixin.class);
+        mapper.addMixIn(LayerJobDto.class, LayerJobJsonMixin.class);
         mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     }
 
