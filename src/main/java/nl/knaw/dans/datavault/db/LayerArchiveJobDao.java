@@ -23,19 +23,22 @@ import nl.knaw.dans.datavault.core.LayerArchiveJob.Status;
 import nl.knaw.dans.datavault.core.LayerArchiveJob.Type;
 import nl.knaw.dans.lib.util.pollingtaskexec.TaskSource;
 import org.hibernate.SessionFactory;
+import org.hibernate.exception.ConstraintViolationException;
 import org.hibernate.query.Query;
 
+import javax.persistence.PersistenceException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Persists {@link LayerArchiveJob}s of all types. As a {@link TaskSource}, an instance only hands out jobs of its source type, so that each type of job can have its own polling task executor and
- * its own limit on the number of jobs running in parallel.
+ * Persists {@link LayerArchiveJob}s of all types. As a {@link TaskSource}, an instance only hands out jobs of its source type, so that each type of
+ * job can have its own polling task executor and its own limit on the number of jobs running in parallel.
  * <p>
- * The public methods declare their own {@link UnitOfWork}, so the DAO must be created with a {@code UnitOfWorkAwareProxyFactory}. This makes it usable from inside and outside other units of work,
- * for example from the API resources and from long-running worker threads that must not hold a database connection.
+ * The public methods declare their own {@link UnitOfWork}, so the DAO must be created with a {@code UnitOfWorkAwareProxyFactory}. This makes it
+ * usable from inside and outside other units of work, for example from the API resources and from long-running worker threads that must not hold a
+ * database connection.
  */
 public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements TaskSource<LayerArchiveJob> {
     private final Type sourceType;
@@ -52,12 +55,14 @@ public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements 
     }
 
     /**
-     * Registers an archive job for the layer, unless there is already an unfinished one. If there is one, it will overwrite an existing archive when either request asked for that.
+     * Registers an archive job for the layer, unless there is already an unfinished one. If there is one, it will overwrite an existing archive when
+     * either request asked for that.
      *
      * @param layerId   the layer to archive
      * @param overwrite whether an existing archive must be overwritten
      * @return the new or already existing unfinished job
-     * @throws IllegalStateException if the layer has an unfinished job of another type
+     * @throws IllegalStateException if the layer has an unfinished job of another type, or if another job for the layer is registered at the same
+     *                               time
      */
     @UnitOfWork
     public synchronized LayerArchiveJob register(long layerId, boolean overwrite) {
@@ -67,7 +72,7 @@ public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements 
             job.setOverwrite(job.isOverwrite() || overwrite);
             return job;
         }
-        return persist(LayerArchiveJob.builder()
+        return persistActive(LayerArchiveJob.builder()
             .layerId(layerId)
             .activeLayerId(layerId)
             .type(Type.ARCHIVE)
@@ -82,7 +87,8 @@ public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements 
      *
      * @param layerId the layer to reopen
      * @return the new or already existing unfinished job
-     * @throws IllegalStateException if the layer has an unfinished job of another type
+     * @throws IllegalStateException if the layer has an unfinished job of another type, or if another job for the layer is registered at the same
+     *                               time
      */
     @UnitOfWork
     public synchronized LayerArchiveJob registerReopen(long layerId) {
@@ -90,7 +96,7 @@ public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements 
         if (active.isPresent()) {
             return checkType(active.get(), Type.REOPEN);
         }
-        return persist(LayerArchiveJob.builder()
+        return persistActive(LayerArchiveJob.builder()
             .layerId(layerId)
             .activeLayerId(layerId)
             .type(Type.REOPEN)
@@ -99,9 +105,29 @@ public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements 
             .build());
     }
 
+    /**
+     * Persists a new unfinished job. Locking cannot prevent that another job for the same layer is registered at the same time: there is an instance
+     * per type of job, and the unit of work is committed after the method has returned. The unique activeLayerId makes one of the registrations fail;
+     * flushing makes that happen here, rather than when the unit of work is committed.
+     */
+    private LayerArchiveJob persistActive(LayerArchiveJob job) {
+        try {
+            persist(job);
+            currentSession().flush();
+            return job;
+        }
+        catch (PersistenceException e) {
+            if (e instanceof ConstraintViolationException || e.getCause() instanceof ConstraintViolationException) {
+                throw new IllegalStateException("Another job for layer %d was registered at the same time".formatted(job.getLayerId()), e);
+            }
+            throw e;
+        }
+    }
+
     private static LayerArchiveJob checkType(LayerArchiveJob activeJob, Type expectedType) {
         if (activeJob.getType() != expectedType) {
-            throw new IllegalStateException("Layer %d already has an unfinished %s job (%s)".formatted(activeJob.getLayerId(), activeJob.getType(), activeJob.getId()));
+            throw new IllegalStateException(
+                "Layer %d already has an unfinished %s job (%s)".formatted(activeJob.getLayerId(), activeJob.getType(), activeJob.getId()));
         }
         return activeJob;
     }
@@ -147,7 +173,8 @@ public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements 
     }
 
     /**
-     * Marks the oldest pending jobs of the source type that are due as RUNNING, so that at most maxParallelJobs jobs of that type are running (or waiting for a worker thread) at any time.
+     * Marks the oldest pending jobs of the source type that are due as RUNNING, so that at most maxParallelJobs jobs of that type are running (or
+     * waiting for a worker thread) at any time.
      */
     private List<LayerArchiveJob> claim(int limit) {
         var criteria = currentSession().getCriteriaBuilder();
@@ -172,6 +199,7 @@ public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements 
         for (var job : jobs) {
             job.setStatus(Status.RUNNING);
             job.setStarted(OffsetDateTime.now());
+            job.setNotBefore(null);
             job.setAttempts(job.getAttempts() + 1);
         }
         return jobs;
@@ -228,8 +256,8 @@ public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements 
     }
 
     /**
-     * Resets jobs of the source type that were RUNNING when the service stopped to PENDING, so that the polling task executor picks them up again. Must be called at startup, before the executor
-     * is started.
+     * Resets jobs of the source type that were RUNNING when the service stopped to PENDING, so that the polling task executor picks them up again.
+     * Must be called at startup, before the executor is started.
      */
     @UnitOfWork
     public synchronized void resetInterruptedJobs() {

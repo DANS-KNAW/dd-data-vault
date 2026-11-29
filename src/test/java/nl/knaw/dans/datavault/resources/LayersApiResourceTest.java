@@ -83,7 +83,8 @@ public class LayersApiResourceTest {
         when(jobs.findLatestByLayer(ID)).thenReturn(Optional.of(job(LayerArchiveJob.Status.FAILED, "failure")));
         assertStatus(resource.layersIdGet(ID), 200, "CLOSED", 99L, "failure");
 
-        for (var status : new LayerArchiveJob.Status[] { LayerArchiveJob.Status.PENDING, LayerArchiveJob.Status.RUNNING, LayerArchiveJob.Status.SUCCESS }) {
+        for (var status : new LayerArchiveJob.Status[] { LayerArchiveJob.Status.PENDING, LayerArchiveJob.Status.RUNNING,
+            LayerArchiveJob.Status.SUCCESS }) {
             when(jobs.findLatestByLayer(ID)).thenReturn(Optional.of(job(status, "old failure")));
             assertStatus(resource.layersIdGet(ID), 200, "CLOSED", 99L, null);
         }
@@ -252,5 +253,12 @@ public class LayersApiResourceTest {
         assertThat(dto.getStatus().name()).isEqualTo(state);
         assertThat(dto.getSizeInBytes()).isEqualTo(size);
         assertThat(dto.getMessage()).isEqualTo(message);
+    }
+
+    @Test
+    public void rearchive_is_refused_while_layer_has_unfinished_reopen_job() {
+        doThrow(new IllegalStateException("Layer 42 already has an unfinished REOPEN job")).when(store).archiveLayer(ID, true);
+
+        assertThat(resource.layersIdRearchivePost(ID).getStatus()).isEqualTo(409);
     }
 }

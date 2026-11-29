@@ -21,6 +21,7 @@ import nl.knaw.dans.datavault.core.LayerArchiveJob;
 import nl.knaw.dans.datavault.core.LayerArchiveJob.Phase;
 import nl.knaw.dans.datavault.core.LayerArchiveJob.Status;
 import nl.knaw.dans.datavault.core.LayerArchiveJob.Type;
+import org.hibernate.context.internal.ManagedSessionContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import javax.persistence.PersistenceException;
 import java.time.OffsetDateTime;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -383,6 +386,51 @@ public class LayerArchiveJobDaoTest {
 
         assertThat(dao.findByStatus(Status.PENDING)).extracting(LayerArchiveJob::getLayerId).containsExactly(2L);
         assertThat(dao.findByStatus(Status.RUNNING)).extracting(LayerArchiveJob::getLayerId).containsExactly(1L);
+    }
+
+    @Test
+    public void starting_a_job_clears_not_before() {
+        var job = reopenDao.registerReopen(1L);
+        reopenDao.nextInputs();
+        reopenDao.requeue(job.getId(), "waiting", OffsetDateTime.now().minusSeconds(1));
+
+        assertThat(reopenDao.nextInputs()).singleElement().extracting(LayerArchiveJob::getNotBefore).isNull();
+
+        reopenDao.finish(job.getId(), Status.SUCCESS, null);
+        assertThat(reopenDao.find(job.getId())).get().extracting(LayerArchiveJob::getNotBefore).isNull();
+    }
+
+    @Test
+    public void registering_fails_when_another_job_for_the_layer_is_registered_at_the_same_time() throws Exception {
+        var sessionFactory = daoTestRule.getSessionFactory();
+        // Not committed yet, so not visible to the other thread
+        reopenDao.registerReopen(1L);
+
+        var archiveRegistration = CompletableFuture.supplyAsync(() -> {
+            try (var session = sessionFactory.openSession()) {
+                ManagedSessionContext.bind(session);
+                session.beginTransaction();
+                try {
+                    dao.register(1L, false);
+                    return null;
+                }
+                catch (Exception e) {
+                    return e;
+                }
+                finally {
+                    session.getTransaction().rollback();
+                    ManagedSessionContext.unbind(sessionFactory);
+                }
+            }
+        });
+        // Give the other thread the time to conclude that there is no unfinished job; it then waits for this transaction
+        Thread.sleep(300);
+        sessionFactory.getCurrentSession().getTransaction().commit();
+        sessionFactory.getCurrentSession().beginTransaction();
+
+        assertThat(archiveRegistration.get(10, TimeUnit.SECONDS))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("registered at the same time");
     }
 
     @AfterEach

@@ -36,7 +36,9 @@ import java.util.UUID;
  *     <li>For an ARCHIVED layer whose archive must first be recalled (e.g., from tape), the recall is requested and the job is put back in the queue, to be checked again after the configured
  *     interval. Waiting for the recall therefore does not occupy a worker. Once the archive is recalled, the layer is unarchived and reopened in the worker's thread.</li>
  * </ul>
- * The recall is requested only once per job. If it has not completed within the configured maximum time, the job fails; a new reopen request then requests the recall again.
+ * The recall is requested only once per job. If it has not completed within the configured maximum time, the job fails; a new reopen request then requests the recall again. This also applies if
+ * the archive was recalled, but has been migrated back to tape before it could be unarchived, e.g., because the service was stopped for a long time: the job does not request a second recall, but
+ * waits until the maximum time since the first request has passed, or fails at once if it already has.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -52,6 +54,10 @@ public class LayerReopenJobTask implements Runnable {
     @Override
     public void run() {
         try {
+            // Checked before the state, because determining that a layer is ARCHIVED takes an extra remote command. A layer that is not ARCHIVED always counts as recalled.
+            if (!isRecalled()) {
+                return;
+            }
             var state = layeredItemStore.getLayerState(layerId);
             if (state == LayerState.OPEN) {
                 // Reopening was probably completed just before a restart
@@ -59,10 +65,9 @@ public class LayerReopenJobTask implements Runnable {
                 dao.finish(jobId, Status.SUCCESS, "Layer was already open");
                 return;
             }
-            if (state == LayerState.ARCHIVED && !isRecalled()) {
-                return;
+            if (state == LayerState.ARCHIVED) {
+                dao.setPhase(jobId, Phase.UNARCHIVING);
             }
-            dao.setPhase(jobId, Phase.UNARCHIVING);
             layeredItemStore.reopenLayer(layerId);
             dao.finish(jobId, Status.SUCCESS, null);
         }
@@ -77,8 +82,8 @@ public class LayerReopenJobTask implements Runnable {
     }
 
     /**
-     * Returns whether the archive of the layer is recalled. If it is not, requests the recall (if not done before) and puts the job back in the queue, or fails the job if the recall takes too
-     * long.
+     * Returns whether the archive of the layer is recalled. If it is not, requests the recall (if not done before) and puts the job back in the
+     * queue, or fails the job if the recall takes too long.
      */
     private boolean isRecalled() {
         if (layeredItemStore.isLayerRecalled(layerId)) {
@@ -91,7 +96,8 @@ public class LayerReopenJobTask implements Runnable {
             dao.recallRequested(jobId, now);
         }
         else if (now.isAfter(recallRequested.plus(config.getMaxRecallWait().toJavaDuration()))) {
-            var message = "Recall of the archive of layer %d, requested at %s, did not complete within %s".formatted(layerId, recallRequested, config.getMaxRecallWait());
+            var message = "Recall of the archive of layer %d, requested at %s, did not complete within %s".formatted(layerId, recallRequested,
+                config.getMaxRecallWait());
             log.error(message);
             dao.finish(jobId, Status.FAILED, message);
             return false;

@@ -95,6 +95,7 @@ public class LayerReopenJobTaskTest {
     @Test
     public void open_layer_ends_in_success_without_reopening() throws Exception {
         when(store.getLayerState(LAYER_ID)).thenReturn(LayerState.OPEN);
+        when(store.isLayerRecalled(LAYER_ID)).thenReturn(true);
 
         registerAndRun();
 
@@ -107,13 +108,14 @@ public class LayerReopenJobTaskTest {
     @Test
     public void closed_layer_is_reopened_without_recall() throws Exception {
         when(store.getLayerState(LAYER_ID)).thenReturn(LayerState.CLOSED);
+        when(store.isLayerRecalled(LAYER_ID)).thenReturn(true);
 
         registerAndRun();
 
         verify(store).reopenLayer(LAYER_ID);
         verify(store, never()).requestLayerRecall(anyLong());
         assertThat(theJob().getStatus()).isEqualTo(Status.SUCCESS);
-        assertThat(theJob().getPhase()).isEqualTo(Phase.UNARCHIVING);
+        assertThat(theJob().getPhase()).isNull();
     }
 
     @Test
@@ -157,6 +159,7 @@ public class LayerReopenJobTaskTest {
 
         verify(store, never()).requestLayerRecall(anyLong());
         verify(store, never()).reopenLayer(anyLong());
+        verify(store, never()).getLayerState(anyLong());
         assertThat(theJob().getStatus()).isEqualTo(Status.PENDING);
         assertThat(theJob().getRecallRequested().toInstant()).isEqualTo(NOW.minusSeconds(3600));
         assertThat(theJob().getNotBefore().toInstant()).isEqualTo(NOW.plusSeconds(600));
@@ -208,6 +211,7 @@ public class LayerReopenJobTaskTest {
     @Test
     public void job_fails_when_reopening_throws() throws Exception {
         when(store.getLayerState(LAYER_ID)).thenReturn(LayerState.CLOSED);
+        when(store.isLayerRecalled(LAYER_ID)).thenReturn(true);
         doThrow(new IOException("disk full")).when(store).reopenLayer(LAYER_ID);
 
         registerAndRun();

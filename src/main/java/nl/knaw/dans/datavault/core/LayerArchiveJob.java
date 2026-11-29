@@ -32,8 +32,8 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**
- * A request to archive or to reopen a layer. Jobs survive a restart of the service, so that unfinished jobs can be resumed. At most one job per layer is active (not finished) at any time,
- * whatever its type; this is enforced by the unique {@link #activeLayerId}.
+ * A request to archive or to reopen a layer. Jobs survive a restart of the service, so that unfinished jobs can be resumed. At most one job per layer
+ * is active (not finished) at any time, whatever its type; this is enforced by the unique {@link #activeLayerId}.
  */
 @Data
 @NoArgsConstructor
@@ -53,7 +53,8 @@ public class LayerArchiveJob {
     @Builder.Default
     private Type type = Type.ARCHIVE;
     /**
-     * The phase a REOPEN job is in; null for ARCHIVE jobs and for REOPEN jobs that have not yet started.
+     * The phase a REOPEN job is in; null for ARCHIVE jobs, for REOPEN jobs that have not yet started and for REOPEN jobs of layers that were not
+     * ARCHIVED.
      */
     @Enumerated(EnumType.STRING)
     @Column(length = 16)
@@ -64,7 +65,7 @@ public class LayerArchiveJob {
     @Column
     private OffsetDateTime recallRequested;
     /**
-     * A PENDING job is not started before this time, e.g., because it is waiting for a recall to complete.
+     * A PENDING job is not started before this time, e.g., because it is waiting for a recall to complete. Cleared when the job is started.
      */
     @Column
     private OffsetDateTime notBefore;

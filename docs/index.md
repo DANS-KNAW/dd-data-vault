@@ -153,7 +153,10 @@ polling interval and parallelism limit (`layerStore.layerReopener`). A CLOSED la
 tape (see `recall` in the [DMFTAR](#dmftar-optional) settings), the job requests the recall, enters the phase `RECALLING` and goes back to `PENDING` until the next check
 (`recallCheckInterval`), so that waiting for the recall, which may take hours, does not occupy a worker. Once the archive is on disk, the job enters the phase
 `UNARCHIVING`, downloads and unpacks the layer, and ends in `SUCCESS`. The recall is requested once per job; if it has not completed within `maxRecallWait`, the job
-fails, and a new reopen request requests the recall again. While the layer is being unarchived it remains ARCHIVED, and its files are still read from the archive.
+fails, and a new reopen request requests the recall again. If the archive was recalled, but has been migrated back to tape before it could be unarchived (e.g., because
+the service was stopped for a long time), the job does not request a second recall, but fails once `maxRecallWait` has passed since the first request; request the
+reopen again to recover. While the layer is being unarchived it remains ARCHIVED. As for any ARCHIVED layer, only files whose content is stored in the database can
+then be read; the service does not read files from archives.
 A reopened layer must be closed and archived again (with overwrite) explicitly.
 
 A reopen is requested with `POST /layers/{layerId}/reopen` of the [API](./to-api.md) or with `data-vault layer reopen <ID>`. The request returns the job at once

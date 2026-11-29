@@ -98,6 +98,9 @@ public class LayersApiResource implements LayersApi {
         catch (IllegalArgumentException e) {
             return Response.status(Response.Status.NOT_FOUND).build();
         }
+        catch (IllegalStateException e) {
+            return Response.status(CONFLICT).build();
+        }
     }
 
     /*

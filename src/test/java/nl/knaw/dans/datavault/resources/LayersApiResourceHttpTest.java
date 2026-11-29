@@ -31,6 +31,10 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import javax.ws.rs.client.Entity;
 import javax.ws.rs.core.MediaType;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -76,7 +80,8 @@ public class LayersApiResourceHttpTest {
         var message = "failure \"quoted\"\\path\nnext line";
         when(STORE.getLayerState(ID)).thenReturn(LayerState.CLOSED);
         when(STORE.getLayerSizeInBytes(ID)).thenReturn(123L);
-        when(JOBS.findLatestByLayer(ID)).thenReturn(Optional.of(LayerArchiveJob.builder().status(LayerArchiveJob.Status.FAILED).message(message).build()));
+        when(JOBS.findLatestByLayer(ID)).thenReturn(
+            Optional.of(LayerArchiveJob.builder().status(LayerArchiveJob.Status.FAILED).message(message).build()));
         try (var response = target.request(MediaType.APPLICATION_JSON_TYPE).get()) {
             assertThat(response.getStatus()).isEqualTo(200);
             assertThat(response.getMediaType().isCompatible(MediaType.APPLICATION_JSON_TYPE)).isTrue();
@@ -112,13 +117,15 @@ public class LayersApiResourceHttpTest {
     }
 
     @Test
-    public void status_of_a_layer_that_cannot_be_determined_during_a_moratorium_is_503_with_retry_after() {
+    public void status_of_a_layer_that_cannot_be_determined_during_a_moratorium_is_503_with_retry_after() throws Exception {
         when(STORE.getLayerState(ID + 7)).thenThrow(new MoratoriumException(Instant.now().plusSeconds(60)));
-        var target = APP.client().target("http://localhost:" + APP.getLocalPort() + "/layers/" + (ID + 7));
-        try (var response = target.request(MediaType.APPLICATION_JSON_TYPE).get()) {
-            assertThat(response.getStatus()).isEqualTo(503);
-            assertThat(Integer.parseInt(response.getHeaderString("Retry-After"))).isBetween(1, 60);
-            assertThat(response.readEntity(String.class)).contains("suspended until");
-        }
+        // Not APP.client(), because that retries a 503 after the time in the Retry-After header
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + APP.getLocalPort() + "/layers/" + (ID + 7))).build();
+
+        var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(response.headers().firstValueAsLong("Retry-After").orElseThrow()).isBetween(1L, 60L);
+        assertThat(response.body()).contains("suspended until");
     }
 }
