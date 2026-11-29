@@ -35,8 +35,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 /**
- * Tests the recall of a dmftar from tape, with fake ssh, daget and dafind commands that act on the local file system. A file of the fake dmftar is in state OFL (on tape) when it contains the
- * word "offline", in state QUE (queued to be restaged) when it contains the word "queued", and in state DUL (on disk) otherwise.
+ * Tests the recall of a dmftar from tape, with fake ssh, daget and dafind commands that act on the local file system. A file of the fake dmftar is in
+ * state OFL (on tape) when it contains the word "offline", in state QUE (queued to be restaged) when it contains the word "queued", in state MIG when
+ * it contains the word "migrating", and in state DUL (on disk) otherwise.
  */
 public class RsyncedDmfTarArchiveRecallTest {
     private static final long LAYER_ID = 1700000000000L;
@@ -49,7 +50,8 @@ public class RsyncedDmfTarArchiveRecallTest {
 
     @BeforeEach
     public void setUp(TestInfo testInfo) throws IOException {
-        var testDir = Path.of("target/test/RsyncedDmfTarArchiveRecallTest").resolve(testInfo.getTestMethod().orElseThrow().getName()).toAbsolutePath();
+        var testDir = Path.of("target/test/RsyncedDmfTarArchiveRecallTest").resolve(testInfo.getTestMethod().orElseThrow().getName())
+            .toAbsolutePath();
         FileUtils.deleteDirectory(testDir.toFile());
         binDir = Files.createDirectories(testDir.resolve("bin"));
         var remoteRoot = Files.createDirectories(testDir.resolve("remote"));
@@ -64,17 +66,12 @@ public class RsyncedDmfTarArchiveRecallTest {
         script("daget", """
             for f in "$@"; do echo online > "$f"; done
             """);
-        // Supports only: dafind <dir> -type f [! -state <state>]...
+        // Like the dafind of the SURF Data Archive, this does not support negation with '!'. Supports only: dafind <dir> -type f -print-state
         script("dafind", """
-            dir=$1; shift
-            excluded=""
-            while [ $# -gt 0 ]; do
-              if [ "$1" = "-state" ]; then excluded="$excluded $2"; shift; fi
-              shift
-            done
-            find "$dir" -type f | while read -r f; do
-              if grep -q offline "$f"; then s=OFL; elif grep -q queued "$f"; then s=QUE; else s=DUL; fi
-              case " $excluded " in *" $s "*) ;; *) echo "$f";; esac
+            if [ "$#" -ne 4 ] || [ "$2 $3 $4" != "-type f -print-state" ]; then echo "dafind: error: unrecognized arguments: $*" >&2; exit 2; fi
+            find "$1" -type f | while read -r f; do
+              if grep -q offline "$f"; then s=OFL; elif grep -q queued "$f"; then s=QUE; elif grep -q migrating "$f"; then s=MIG; else s=DUL; fi
+              echo "$f ($s)"
             done
             """);
 
@@ -128,9 +125,36 @@ public class RsyncedDmfTarArchiveRecallTest {
     }
 
     @Test
+    public void isRecalled_is_true_for_a_file_that_is_being_migrated() throws Exception {
+        Files.writeString(remoteDmfTar.resolve("0000.tar"), "migrating");
+
+        assertThat(createArchive().isRecalled()).isTrue();
+    }
+
+    @Test
+    public void isRecalled_is_false_if_no_files_are_listed() throws Exception {
+        FileUtils.cleanDirectory(remoteDmfTar.toFile());
+
+        assertThat(createArchive().isRecalled()).isFalse();
+    }
+
+    @Test
+    public void isRecalled_handles_the_output_of_dafind_on_the_SURF_Data_Archive() {
+        var output = "./1795620216725.dmftar/0000/1795620216725.dmftar.tar (%s)\n"
+            + "./1795620216725.dmftar/0000/1795620216725.dmftar.tar.chksum (DUL)\n"
+            + "./1795620216725.dmftar/0000/1795620216725.dmftar.tar.idx (DUL)\n";
+        config.getRecall().setStatusCommand("printf '" + output.formatted("OFL").replace("\n", "\\n") + "'");
+        assertThat(createArchive().isRecalled()).isFalse();
+
+        config.getRecall().setStatusCommand("printf '" + output.formatted("DUL").replace("\n", "\\n") + "'");
+        assertThat(createArchive().isRecalled()).isTrue();
+    }
+
+    @Test
     public void isRecalled_ignores_output_that_is_not_a_path_in_the_dmftar() throws Exception {
         Files.writeString(remoteDmfTar.resolve("0000.tar"), "online");
-        config.getRecall().setStatusCommand("echo 'Warning: Permanently added localhost (ED25519) to the list of known hosts.'; " + config.getRecall().getStatusCommand());
+        config.getRecall().setStatusCommand(
+            "echo 'Warning: Permanently added localhost (ED25519) to the list of known hosts.'; " + config.getRecall().getStatusCommand());
 
         assertThat(createArchive().isRecalled()).isTrue();
     }

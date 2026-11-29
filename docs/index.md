@@ -42,7 +42,7 @@ This service has the following interfaces:
 * _Purpose_: to create DMFTAR archives in the [SURF Data Archive]{:target=_blank}. The `localTransferRoot` setting of the archive provider specifies the
   local directory in which dmftar directories are created before being transferred (with `rsync`, configurable) to the archive, and into which they are fetched
   before being unpacked. When a layer is archived, its dmftar directory is first created locally, then rsynced to a `<name>.partial` directory in the
-  remote archive root, verified there, and only then moved into place; afterwards the local copy is removed. Interrupted transfers are retried and resumed. When a layer is reopened, the dmftar directory is rsynced into `localTransferRoot` (resuming any partial download), optionally verified locally (`verifyDownloadedCopy`), extracted into the staging area and then removed locally; at most `maxParallelUnarchive` layers are unarchived at the same time. Because DMF may have migrated the dmftar to tape, it can first be recalled to disk on the DMF host: the `recall.requestCommand` (by default `daget` on all files of the dmftar) requests the recall, and `recall.statusCommand` (by default `dafind`, listing the files that are not in state REG, DUL or MIG) is used to check whether all files are back on disk, so that waiting for a recall that may take hours does not tie up a connection or an unarchive slot. The `rsync`, `ssh` (verify), recall, retry and moratorium settings are documented in the configuration file. While a moratorium is in effect, API requests that need the remote archive (for example, the status of an ARCHIVED layer) are answered with `503 Service Unavailable` and a `Retry-After` header giving the number of seconds until the moratorium ends; clients should not retry earlier. This interface is optional because
+  remote archive root, verified there, and only then moved into place; afterwards the local copy is removed. Interrupted transfers are retried and resumed. When a layer is reopened, the dmftar directory is rsynced into `localTransferRoot` (resuming any partial download), optionally verified locally (`verifyDownloadedCopy`), extracted into the staging area and then removed locally; at most `maxParallelUnarchive` layers are unarchived at the same time. Because DMF may have migrated the dmftar to tape, it can first be recalled to disk on the DMF host: the `recall.requestCommand` (by default `daget` on all files of the dmftar) requests the recall, and `recall.statusCommand` (by default `dafind`, listing all files with their state) is used to check whether all files are back on disk, i.e., in state REG, DUL or MIG, so that waiting for a recall that may take hours does not tie up a connection or an unarchive slot. The `rsync`, `ssh` (verify), recall, retry and moratorium settings are documented in the configuration file. While a moratorium is in effect, API requests that need the remote archive (for example, the status of an ARCHIVED layer) are answered with `503 Service Unavailable` and a `Retry-After` header giving the number of seconds until the moratorium ends; clients should not retry earlier. This interface is optional because
   it is only used if the DMFTAR archive provider has been configured. (The other archive providers use Java code to create the archives and do not require an
   external interface.)
 
@@ -163,3 +163,25 @@ A reopen is requested with `POST /layers/{layerId}/reopen` of the [API](./to-api
 (`202`); it is refused with `400` for the top layer or a layer that is already OPEN, and with `409` if the layer has an unfinished archive job. Requesting a reopen
 again while a reopen job is unfinished returns that job. The status of a layer (`GET /layers/{layerId}` or `data-vault layer status <ID>`) includes its latest job
 (`latestJob`) with the type, status, phase, the time of the recall request and, while the job waits for a recall, the time of the next check (`notBefore`).
+
+The layer status contains a `status` at two levels. The outer one is the state of the layer itself: `OPEN`, `CLOSED` or `ARCHIVED`. The one in `latestJob` is the state of
+the job: `PENDING` (waiting for its next turn), `RUNNING` (being worked on by the service), `SUCCESS` or `FAILED`. The `phase` tells how far a reopen job of an ARCHIVED
+layer has come; it is absent for other jobs, and as long as the job has not reached the first phase. It is not changed when the job ends, so a finished job shows the last
+phase it reached. The combinations for a reopen job of an ARCHIVED layer are:
+
+<script>
+window.addEventListener('load', function() {
+    setColumnWidths("Job status", "15%", "20%", "65%");
+});
+</script>
+
+| Job `status` | `phase`       | Meaning                                                                                                                      |
+|--------------|---------------|------------------------------------------------------------------------------------------------------------------------------|
+| `PENDING`    | absent        | Waiting to be started, for the first time or after a moratorium or a restart of the service                                  |
+| `RUNNING`    | absent        | Checking whether the archive is on disk, or requesting the recall (takes longer if the remote commands fail and are retried) |
+| `PENDING`    | `RECALLING`   | Waiting for the recall; the next check is at `notBefore`, so this does not change at the moment the recall completes         |
+| `RUNNING`    | `RECALLING`   | Checking whether the recall has completed                                                                                    |
+| `RUNNING`    | `UNARCHIVING` | Downloading and unpacking the archive, or waiting for another download (`maxParallelUnarchive`)                              |
+| `PENDING`    | `UNARCHIVING` | Unarchiving was interrupted (by a moratorium or a restart of the service) and will be started again                          |
+| `SUCCESS`    | last reached  | The layer has been reopened                                                                                                  |
+| `FAILED`     | last reached  | The reopen failed; see `message`                                                                                             |

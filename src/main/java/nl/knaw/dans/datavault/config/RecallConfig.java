@@ -27,32 +27,37 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 /**
- * Settings for recalling a dmftar from tape before a layer is reopened. Both commands are shell commands that are run on the DMF host over ssh. They may contain the same placeholders as the
- * other DMFTAR commands, e.g., <code>${remoteDir}</code> and <code>${name}</code>.
+ * Settings for recalling a dmftar from tape before a layer is reopened. Both commands are shell commands that are run on the DMF host over ssh. They
+ * may contain the same placeholders as the other DMFTAR commands, e.g., <code>${remoteDir}</code> and <code>${name}</code>.
  */
 @Data
 public class RecallConfig {
     /**
-     * Starts the recall of all files of the dmftar from tape. It must return as soon as the recall has been requested, without waiting for the recall to complete.
+     * Starts the recall of all files of the dmftar from tape. It must return as soon as the recall has been requested, without waiting for the recall
+     * to complete.
      */
     @NotBlank
     private String requestCommand = "find ${remoteDir}/${name} -type f -print0 | xargs -0 -r daget";
 
     /**
-     * Reports on the DMF state of the files of the dmftar. Its output is matched against {@link #notRecalledOn}. A non-zero exit code is treated as a failure, not as "not recalled". The default
-     * lists the files that are not on disk, i.e., not in one of the states REG (regular), DUL (dual-state) or MIG (being migrated). Any other state, e.g., OFL (on tape only) or QUE (queued to be
-     * restaged), including states unknown to us, therefore counts as "not recalled yet", so that a layer is never reopened too early. The default first checks that the dmftar exists, as
-     * otherwise it would report nothing, i.e., "recalled".
+     * Reports on the DMF state of the files of the dmftar. Its output is matched against {@link #notRecalledOn}. A non-zero exit code is treated as a
+     * failure, not as "not recalled". The default lists all files of the dmftar, each followed by its state in parentheses, e.g., "/path/to/file
+     * (OFL)". It first checks that the dmftar exists.
      */
     @NotBlank
-    private String statusCommand = "test -d ${remoteDir}/${name} && dafind ${remoteDir}/${name} -type f ! -state REG ! -state DUL ! -state MIG";
+    private String statusCommand = "test -d ${remoteDir}/${name} && dafind ${remoteDir}/${name} -type f -print-state";
 
     /**
-     * Java regular expressions. If any of them matches anywhere in the output of {@link #statusCommand}, the dmftar is concluded not to be completely recalled yet. The default matches any path
-     * inside the dmftar, i.e., any file listed by the default {@link #statusCommand}, but not other output, such as an ssh warning.
+     * Java regular expressions. If any of them matches anywhere in the output of {@link #statusCommand}, the dmftar is concluded not to be completely
+     * recalled yet. The defaults match (1) a file inside the dmftar that is not in one of the states REG (regular), DUL (dual-state) or MIG (being
+     * migrated), i.e., that is not on disk, and (2) output that does not list any file inside the dmftar. Any other state, e.g., OFL (on tape only)
+     * or a state unknown to us, therefore counts as "not recalled yet", so that a layer is never reopened too early. Other output, such as an ssh
+     * warning, is ignored.
      */
     @NotNull
-    private List<@NotNull String> notRecalledOn = List.of("\\.dmftar/");
+    private List<@NotNull String> notRecalledOn = List.of(
+        "(?m)\\.dmftar/(?!.*\\((?:REG|DUL|MIG)\\)\\s*$)",
+        "\\A(?![\\s\\S]*\\.dmftar/)");
 
     private static boolean isValidRegex(String regex) {
         try {

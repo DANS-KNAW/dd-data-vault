@@ -43,6 +43,12 @@ extra:
   local_testing_setup: https://dans-knaw.github.io/dans-datastation-architecture/dev-common-practices/#debugging
   surf_data_archive: https://dans-knaw.github.io/dans-datastation-architecture/data-archive/
 
+extra_css:
+  - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/extra.js
+
 plugins:
   - markdownextradata
   - search

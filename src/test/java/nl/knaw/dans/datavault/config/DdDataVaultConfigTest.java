@@ -115,8 +115,11 @@ public class DdDataVaultConfigTest {
         assertThat(factory.getMoratorium().getTriggerOn()).containsExactly("Connection refused", "Connection timed out");
         assertThat(factory.getMoratorium().getDuration()).isEqualTo(Duration.minutes(15));
         assertThat(factory.getRecall().getRequestCommand()).isEqualTo("find ${remoteDir}/${name} -type f -print0 | xargs -0 -r daget");
-        assertThat(factory.getRecall().getStatusCommand()).isEqualTo("test -d ${remoteDir}/${name} && dafind ${remoteDir}/${name} -type f ! -state REG ! -state DUL ! -state MIG");
-        assertThat(factory.getRecall().getNotRecalledOn()).containsExactly("\\.dmftar/");
+        assertThat(factory.getRecall().getStatusCommand()).isEqualTo(
+            "test -d ${remoteDir}/${name} && dafind ${remoteDir}/${name} -type f -print-state");
+        assertThat(factory.getRecall().getNotRecalledOn()).containsExactly(
+            "(?m)\\.dmftar/(?!.*\\((?:REG|DUL|MIG)\\)\\s*$)",
+            "\\A(?![\\s\\S]*\\.dmftar/)");
     }
 
     @Test
