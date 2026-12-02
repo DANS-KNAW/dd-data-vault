@@ -97,6 +97,12 @@ public class UnitOfWorkDeclaringItemStore implements ItemStore {
 
     @UnitOfWork
     @Override
+    public void deleteEmptyDirsUp(String path) throws IOException {
+        delegate.deleteEmptyDirsUp(path);
+    }
+
+    @UnitOfWork
+    @Override
     public void createDirectories(String path) throws IOException {
         delegate.createDirectories(path);
     }
