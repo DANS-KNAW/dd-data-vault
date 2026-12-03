@@ -35,8 +35,8 @@ import java.util.Optional;
 public interface RepositoryProvider extends Managed {
 
     /**
-     * Adds a new version to the object identified by the given object id. If the object does not exist yet, it will be created. Note that the version number must be the next version number in the
-     * sequence of versions for the object.
+     * Adds a new version to the object identified by the given object id. If the object does not exist yet, it will be created. Note that the version
+     * number must be the next version number in the sequence of versions for the object.
      *
      * @param objectId               The identifier of the object
      * @param version                The version number of the new version
@@ -54,6 +54,15 @@ public interface RepositoryProvider extends Managed {
     Optional<Boolean> isObjectBlocked(String objectId);
 
     Optional<Boolean> clearObjectBlock(String objectId);
+
+    /**
+     * Blocks the object, so that the import of new versions of it is refused until the block is cleared. Blocking an object that is already blocked
+     * succeeds as well.
+     *
+     * @param objectId The identifier of the object
+     * @return true if the object is now blocked; empty if the object has no record in the vault_object table
+     */
+    Optional<Boolean> blockObject(String objectId);
 
     List<String> listObjectIds(Integer limit, Integer offset, Boolean blocked, Boolean ingested);
 
@@ -132,8 +141,8 @@ public interface RepositoryProvider extends Managed {
     Map<String, Object> getObjectVersionProperties(String objectId, String versionNumber) throws NoSuchElementException;
 
     /**
-     * Adds or replaces an object version property. The resulting properties of the version are validated against the property registry and the resulting
-     * object_version_properties.json is validated against its schema before anything is written.
+     * Adds or replaces an object version property. The resulting properties of the version are validated against the property registry and the
+     * resulting object_version_properties.json is validated against its schema before anything is written.
      *
      * @param objectId      The identifier of the object
      * @param versionNumber The version number in OCFL format (e.g. 'v1')
@@ -146,8 +155,8 @@ public interface RepositoryProvider extends Managed {
     void setObjectVersionProperty(String objectId, String versionNumber, String name, Object value);
 
     /**
-     * Removes an object version property. The resulting properties of the version are validated against the property registry before anything is written,
-     * so a required property cannot be removed.
+     * Removes an object version property. The resulting properties of the version are validated against the property registry before anything is
+     * written, so a required property cannot be removed.
      *
      * @param objectId      The identifier of the object
      * @param versionNumber The version number in OCFL format (e.g. 'v1')

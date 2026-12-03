@@ -87,6 +87,20 @@ public class OcflApiResourceTest {
     }
 
     @Test
+    public void ocfl_objects_id_blocked_put_should_return_no_content_or_not_found() {
+        Mockito.when(repositoryProvider.blockObject("existing")).thenReturn(Optional.of(true));
+        Mockito.when(repositoryProvider.blockObject("missing")).thenReturn(Optional.empty());
+
+        var existing = resource.ocflObjectsIdBlockedPut("existing");
+        var missing = resource.ocflObjectsIdBlockedPut("missing");
+        assertEquals(204, existing.getStatus());
+        assertNull(existing.getEntity());
+        assertEquals(404, missing.getStatus());
+        verify(repositoryProvider).blockObject("existing");
+        verify(repositoryProvider).blockObject("missing");
+    }
+
+    @Test
     public void ocfl_objects_id_blocked_delete_should_return_result_or_not_found() {
         Mockito.when(repositoryProvider.clearObjectBlock("existing")).thenReturn(Optional.of(false));
         Mockito.when(repositoryProvider.clearObjectBlock("missing")).thenReturn(Optional.empty());

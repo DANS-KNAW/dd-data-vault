@@ -37,6 +37,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -127,5 +128,31 @@ public class LayersApiResourceHttpTest {
         assertThat(response.statusCode()).isEqualTo(503);
         assertThat(response.headers().firstValueAsLong("Retry-After").orElseThrow()).isBetween(1L, 60L);
         assertThat(response.body()).contains("suspended until");
+    }
+
+    @Test
+    public void ids_accepts_a_repeated_state_and_a_path_as_query_parameters() throws Exception {
+        when(STORE.findLayersWithRecordsUnder("000/000/0o1/o1")).thenReturn(List.of(ID - 1, ID, ID + 1));
+        when(STORE.getStagedLayerState(ID - 1)).thenReturn(Optional.of(LayerState.OPEN));
+        when(STORE.getStagedLayerState(ID)).thenReturn(Optional.of(LayerState.CLOSED));
+        when(STORE.getStagedLayerState(ID + 1)).thenReturn(Optional.empty());
+        var target = APP.client().target("http://localhost:" + APP.getLocalPort()).path("layers/ids")
+            .queryParam("state", "OPEN", "ARCHIVED")
+            .queryParam("path", "000/000/0o1/o1");
+        try (var response = target.request(MediaType.APPLICATION_JSON_TYPE).get()) {
+            assertThat(response.getStatus()).isEqualTo(200);
+            var json = APP.getObjectMapper().readTree(response.readEntity(String.class));
+            assertThat(json.isArray()).isTrue();
+            assertThat(json).extracting(node -> node.asLong()).containsExactly(ID - 1, ID + 1);
+        }
+    }
+
+    @Test
+    public void ids_with_an_unknown_state_is_400() throws Exception {
+        var target = APP.client().target("http://localhost:" + APP.getLocalPort()).path("layers/ids").queryParam("state", "REOPENED");
+        try (var response = target.request().get()) {
+            assertThat(response.getStatus()).isEqualTo(400);
+            assertThat(response.readEntity(String.class)).contains("Unknown state: REOPENED");
+        }
     }
 }

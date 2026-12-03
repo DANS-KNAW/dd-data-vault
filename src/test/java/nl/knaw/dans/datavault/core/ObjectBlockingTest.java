@@ -42,7 +42,9 @@ class ObjectBlockingTest {
 
     @Test
     void failed_first_import_creates_blocked_uningested_record() {
-        var result = provider.importObject("object", p -> { throw new IllegalStateException("failed"); });
+        var result = provider.importObject("object", p -> {
+            throw new IllegalStateException("failed");
+        });
         assertThat(result).isPresent();
         var object = ArgumentCaptor.forClass(VaultObject.class);
         verify(dao).lockObject("object");
@@ -54,7 +56,9 @@ class ObjectBlockingTest {
     @Test
     void blocked_object_is_not_imported() {
         when(dao.findByObjectId("object")).thenReturn(Optional.of(VaultObject.builder().blocked(true).build()));
-        var result = provider.importObject("object", p -> { throw new AssertionError("must not run"); });
+        var result = provider.importObject("object", p -> {
+            throw new AssertionError("must not run");
+        });
         assertThat(result).hasValueSatisfying(e -> assertThat(e).hasMessageContaining("blocked"));
         verify(dao, never()).save(any());
     }
@@ -85,6 +89,27 @@ class ObjectBlockingTest {
     void clearing_a_missing_object_does_not_save() {
         when(dao.findByObjectId("missing")).thenReturn(Optional.empty());
         assertThat(provider.clearObjectBlock("missing")).isEmpty();
+        verify(dao).lockObject("missing");
+        verify(dao, never()).save(any());
+    }
+
+    @Test
+    void blocking_an_object_with_a_record_keeps_ingestion_state() {
+        // A failed first import leaves a record for an object that is not in the OCFL repository
+        var object = VaultObject.builder().blocked(false).ingested(false).build();
+        when(dao.findByObjectId("object")).thenReturn(Optional.of(object));
+        assertThat(provider.blockObject("object")).contains(true);
+        assertThat(object.isBlocked()).isTrue();
+        assertThat(object.isIngested()).isFalse();
+        assertThat(object.getUpdatedAt()).isNotNull();
+        verify(dao).lockObject("object");
+        verify(dao).save(object);
+    }
+
+    @Test
+    void blocking_an_object_without_a_record_does_not_save() {
+        when(dao.findByObjectId("missing")).thenReturn(Optional.empty());
+        assertThat(provider.blockObject("missing")).isEmpty();
         verify(dao).lockObject("missing");
         verify(dao, never()).save(any());
     }

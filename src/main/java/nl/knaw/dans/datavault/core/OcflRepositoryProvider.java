@@ -115,7 +115,8 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
     public static OcflRepositoryProvider create(LayeredItemStore itemStore, Path workDir, LayerConsistencyChecker layerConsistencyChecker,
         Path rootExtensionsSourcePath, Path rootDocsSourcePath, List<RootExtensionsInitEdit> rootExtensionsInitEdits, InitChecksConfig initChecks,
         RootExtensionsInitChecksConfig rootExtensionsInitChecks, @NonNull VaultObjectDao vaultObjectDao) {
-        return new OcflRepositoryProvider(itemStore, workDir, layerConsistencyChecker, rootExtensionsSourcePath, rootDocsSourcePath, rootExtensionsInitEdits, initChecks,
+        return new OcflRepositoryProvider(itemStore, workDir, layerConsistencyChecker, rootExtensionsSourcePath, rootDocsSourcePath,
+            rootExtensionsInitEdits, initChecks,
             rootExtensionsInitChecks, vaultObjectDao);
     }
 
@@ -125,7 +126,8 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
             throw new IllegalStateException("JSONPath did not match any nodes: " + edit.getJsonPath() + " in file " + edit.getFile());
         }
         if (matches.size() != 1) {
-            throw new IllegalStateException("JSONPath matched multiple nodes (" + matches.size() + ") for " + edit.getJsonPath() + " in file " + edit.getFile());
+            throw new IllegalStateException(
+                "JSONPath matched multiple nodes (" + matches.size() + ") for " + edit.getJsonPath() + " in file " + edit.getFile());
         }
         var current = matches.get(0);
         return current;
@@ -214,6 +216,17 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
     }
 
     @Override
+    public Optional<Boolean> blockObject(String objectId) {
+        vaultObjectDao.lockObject(objectId);
+        return vaultObjectDao.findByObjectId(objectId).map(object -> {
+            object.setBlocked(true);
+            object.setUpdatedAt(Instant.now());
+            vaultObjectDao.save(object);
+            return true;
+        });
+    }
+
+    @Override
     public Optional<OcflObjectVersionDto> getOcflObjectVersion(String objectId, int version) {
         try {
             var versionInfo = ocflRepository.getObject(ObjectVersionId.version(objectId, version));
@@ -241,6 +254,7 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
             var details = ocflRepository.describeObject(objectId);
             return Optional.of(new OcflObjectDetailsDto()
                 .id(details.getId())
+                .rootPath(ocflStorage.objectRootPath(objectId))
                 .headVersionNum(details.getHeadVersionNum().toString())
                 .digestAlgorithm(details.getDigestAlgorithm().getOcflName())
                 .objectOcflVersion(details.getObjectOcflVersion().toString()));
@@ -367,8 +381,8 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
     }
 
     /**
-     * Applies an edit to the object version properties of an existing object version. The object is locked for the duration of the current transaction, so
-     * that the edit cannot interfere with an import of the same object. The result is validated before anything is written.
+     * Applies an edit to the object version properties of an existing object version. The object is locked for the duration of the current
+     * transaction, so that the edit cannot interfere with an import of the same object. The result is validated before anything is written.
      */
     private void editObjectVersionProperties(String objectId, @NonNull String versionNumber, BiConsumer<ObjectVersionProperties, Long> edit) {
         vaultObjectDao.lockObject(objectId);
@@ -572,7 +586,8 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
                 try (var stream = Files.list(rootDocsSourcePath)) {
                     for (Path entry : stream.toList()) {
                         if (Files.isDirectory(entry)) {
-                            throw new IllegalStateException("Root docs source path must contain only files, found subdirectory: " + entry.getFileName());
+                            throw new IllegalStateException(
+                                "Root docs source path must contain only files, found subdirectory: " + entry.getFileName());
                         }
                         if (layeredItemStore.existsPathLike(entry.getFileName().toString())) {
                             log.info("Skipping root doc file {} because it already exists in the OCFL repository", entry.getFileName());

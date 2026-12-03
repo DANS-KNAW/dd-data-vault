@@ -29,6 +29,9 @@ import org.mapstruct.factory.Mappers;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.List;
 
 import static javax.ws.rs.core.Response.Status.ACCEPTED;
 import static javax.ws.rs.core.Response.Status.BAD_REQUEST;
@@ -138,16 +141,50 @@ public class LayersApiResource implements LayersApi {
         return Response.status(status).entity(message).type(MediaType.TEXT_PLAIN_TYPE).build();
     }
 
+    /*
+     * With a path, the layer ids come from the database only. The state of a layer is taken from its staging directory, so that filtering on state does not contact the remote archive: a layer that
+     * is not staged is ARCHIVED.
+     */
     @Override
     @UnitOfWork
-    public Response layersIdsGet() {
+    public Response layersIdsGet(List<String> state, String path) {
+        EnumSet<LayerState> states;
         try {
-            return Response.ok(layeredItemStore.listLayerIds())
-                .build();
+            states = parseStates(state);
+        }
+        catch (IllegalArgumentException e) {
+            return textResponse(BAD_REQUEST, e.getMessage());
+        }
+        if (path != null && path.isEmpty()) {
+            return textResponse(BAD_REQUEST, "path must not be empty");
+        }
+        try {
+            var ids = path == null ? layeredItemStore.listLayerIds() : layeredItemStore.findLayersWithRecordsUnder(path);
+            if (!states.isEmpty()) {
+                ids = ids.stream()
+                    .filter(id -> states.contains(layeredItemStore.getStagedLayerState(id).orElse(LayerState.ARCHIVED)))
+                    .toList();
+            }
+            return Response.ok(ids).build();
         }
         catch (IOException e) {
             return Response.status(INTERNAL_SERVER_ERROR).build();
         }
+    }
+
+    private static EnumSet<LayerState> parseStates(List<String> states) {
+        var result = EnumSet.noneOf(LayerState.class);
+        if (states != null) {
+            for (var state : states) {
+                try {
+                    result.add(LayerState.valueOf(state));
+                }
+                catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException("Unknown state: " + state + "; must be one of " + Arrays.toString(LayerState.values()));
+                }
+            }
+        }
+        return result;
     }
 
     @Override
