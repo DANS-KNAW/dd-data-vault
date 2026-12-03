@@ -62,6 +62,12 @@ public class UnitOfWorkDeclaringRepositoryProviderAdapter implements RepositoryP
 
     @Override
     @UnitOfWork
+    public Optional<Boolean> blockObject(String objectId) {
+        return delegate.blockObject(objectId);
+    }
+
+    @Override
+    @UnitOfWork
     public List<String> listObjectIds(Integer limit, Integer offset, Boolean blocked, Boolean ingested) {
         return delegate.listObjectIds(limit, offset, blocked, ingested);
     }

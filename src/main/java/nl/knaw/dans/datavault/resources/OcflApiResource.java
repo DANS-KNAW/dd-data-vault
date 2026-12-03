@@ -49,6 +49,15 @@ public class OcflApiResource implements OcflApi {
 
     @UnitOfWork
     @Override
+    public Response ocflObjectsIdBlockedPut(String id) {
+        return ocflRepositoryProvider.blockObject(id)
+            .map(ignored -> Response.noContent())
+            .orElseGet(() -> Response.status(Response.Status.NOT_FOUND))
+            .build();
+    }
+
+    @UnitOfWork
+    @Override
     public Response ocflObjectsIdBlockedDelete(String id) {
         return ocflRepositoryProvider.clearObjectBlock(id)
             .map(ignored -> Response.noContent())

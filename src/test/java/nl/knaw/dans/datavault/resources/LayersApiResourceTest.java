@@ -32,11 +32,14 @@ import javax.ws.rs.core.Response;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -296,5 +299,63 @@ public class LayersApiResourceTest {
         doThrow(new MoratoriumException(Instant.now())).when(store).closeLayer(ID);
 
         assertThatThrownBy(() -> resource.layersIdClosePost(ID)).isInstanceOf(MoratoriumException.class);
+    }
+
+    @Test
+    public void ids_without_filters_returns_all_layer_ids() throws Exception {
+        when(store.listLayerIds()).thenReturn(List.of(1L, 2L, 3L));
+
+        var response = resource.layersIdsGet(List.of(), null);
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getEntity()).isEqualTo(List.of(1L, 2L, 3L));
+        verify(store, never()).getStagedLayerState(anyLong());
+    }
+
+    @Test
+    public void ids_filtered_on_state_uses_the_staged_state_and_treats_unstaged_layers_as_archived() throws Exception {
+        when(store.listLayerIds()).thenReturn(List.of(1L, 2L, 3L, 4L));
+        when(store.getStagedLayerState(1L)).thenReturn(Optional.of(LayerState.OPEN));
+        when(store.getStagedLayerState(2L)).thenReturn(Optional.of(LayerState.CLOSED));
+        when(store.getStagedLayerState(3L)).thenReturn(Optional.empty());
+        when(store.getStagedLayerState(4L)).thenReturn(Optional.of(LayerState.OPEN));
+
+        assertThat(resource.layersIdsGet(List.of("OPEN"), null).getEntity()).isEqualTo(List.of(1L, 4L));
+        assertThat(resource.layersIdsGet(List.of("CLOSED", "ARCHIVED"), null).getEntity()).isEqualTo(List.of(2L, 3L));
+        assertThat(resource.layersIdsGet(List.of("OPEN", "CLOSED", "ARCHIVED"), null).getEntity()).isEqualTo(List.of(1L, 2L, 3L, 4L));
+        verify(store, never()).getLayerState(anyLong());
+    }
+
+    @Test
+    public void ids_filtered_on_path_uses_the_database_only() throws Exception {
+        when(store.findLayersWithRecordsUnder("000/000/0o1/o1")).thenReturn(List.of(2L, 4L));
+
+        var response = resource.layersIdsGet(null, "000/000/0o1/o1");
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getEntity()).isEqualTo(List.of(2L, 4L));
+        verify(store, never()).listLayerIds();
+    }
+
+    @Test
+    public void ids_filtered_on_path_and_state_applies_both() throws Exception {
+        when(store.findLayersWithRecordsUnder("a/b")).thenReturn(List.of(2L, 3L, 4L));
+        when(store.getStagedLayerState(2L)).thenReturn(Optional.of(LayerState.CLOSED));
+        when(store.getStagedLayerState(3L)).thenReturn(Optional.empty());
+        when(store.getStagedLayerState(4L)).thenReturn(Optional.of(LayerState.OPEN));
+
+        assertThat(resource.layersIdsGet(List.of("ARCHIVED", "CLOSED"), "a/b").getEntity()).isEqualTo(List.of(2L, 3L));
+        verify(store, never()).getStagedLayerState(1L);
+    }
+
+    @Test
+    public void ids_with_unknown_state_or_empty_path_is_bad_request() throws Exception {
+        var unknownState = resource.layersIdsGet(List.of("OPEN", "open"), null);
+        assertThat(unknownState.getStatus()).isEqualTo(400);
+        assertThat((String) unknownState.getEntity()).contains("open");
+
+        assertThat(resource.layersIdsGet(null, "").getStatus()).isEqualTo(400);
+        verify(store, never()).listLayerIds();
+        verify(store, never()).findLayersWithRecordsUnder(anyString());
     }
 }
