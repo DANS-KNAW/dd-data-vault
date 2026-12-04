@@ -45,6 +45,9 @@ public interface Conversions {
 
     @Mapping(target = "layersToRearchive", source = "layersToRearchiveList")
     @Mapping(target = "emptyLayers", source = "emptyLayersList")
+    // The generated fluent removeXxxItem methods look like setters to MapStruct; the lists are mapped through their setters above
+    @Mapping(target = "removeLayersToRearchiveItem", ignore = true)
+    @Mapping(target = "removeEmptyLayersItem", ignore = true)
     PurgeJobDto convert(PurgeJob job);
 
     // The following properties are ignored because they are either auto-generated or set by the application logic
