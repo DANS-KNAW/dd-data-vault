@@ -444,6 +444,13 @@ public class PurgeObjectTest extends AbstractTestFixture {
         db.inTransaction(() -> restarted.start());
     }
 
+    private long countRecords(long layerId) throws Exception {
+        return db.inTransaction(() -> db.getSessionFactory().getCurrentSession()
+            .createQuery("select count(r) from listing_record r where r.layerId = :layerId", Long.class)
+            .setParameter("layerId", layerId)
+            .getSingleResult());
+    }
+
     private Path topLayerStagingDir() {
         return testDir.resolve("layer-staging-root").resolve(itemStore.getTopLayerId().toString());
     }
@@ -567,5 +574,41 @@ public class PurgeObjectTest extends AbstractTestFixture {
         public List<Long> findEmptyLayers(Collection<Long> layerIds) {
             return db.inTransaction(() -> super.findEmptyLayers(layerIds));
         }
+    }
+
+    @Test
+    public void empty_layer_should_be_deletable_after_the_purge_and_the_service_should_start_afterwards() throws Exception {
+        var layers = addObjectInThreeLayersAndReopenThem();
+        block(OBJECT_ID);
+        var job = runPurgeJob(OBJECT_ID, "Personal data");
+        var emptyLayer = job.getEmptyLayersList().get(0);
+
+        db.inTransaction(() -> {
+            itemStore.deleteLayer(emptyLayer);
+            return null;
+        });
+
+        assertThat(itemStore.listLayerIds()).containsExactly(layers.get(0), layers.get(2));
+        assertThat(testDir.resolve("layer-archive-root").resolve(emptyLayer + ".zip")).doesNotExist();
+        assertThat(testDir.resolve("layer-staging-root").resolve(emptyLayer.toString())).doesNotExist();
+        restart(null);
+    }
+
+    @Test
+    public void service_should_complete_a_layer_deletion_that_was_interrupted_before_the_records_were_deleted() throws Exception {
+        addObjectInThreeLayersAndReopenThem();
+        block(OBJECT_ID);
+        var emptyLayer = runPurgeJob(OBJECT_ID, "Personal data").getEmptyLayersList().get(0);
+        // The storage is changed at once, the deletion of the records is rolled back
+        assertThatThrownBy(() -> db.inTransaction(() -> {
+            itemStore.deleteLayer(emptyLayer);
+            throw new IllegalStateException("crash");
+        })).hasMessageContaining("crash");
+        assertThat(db.inTransaction(() -> itemStore.listLayerIds())).doesNotContain(emptyLayer);
+        assertThat(countRecords(emptyLayer)).isEqualTo(1); // the root directory
+
+        restart(null);
+
+        assertThat(countRecords(emptyLayer)).isZero();
     }
 }

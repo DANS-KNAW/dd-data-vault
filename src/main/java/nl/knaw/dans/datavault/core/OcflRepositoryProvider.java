@@ -567,6 +567,8 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
 
     private void performInitChecks(LayeredItemStore layeredItemStore) {
         try {
+            // A deletion of an empty layer that was interrupted after the layer was removed from storage leaves its root record behind
+            layeredItemStore.removeRecordsOfDeletedLayers();
             if (initChecks.isLayerIds()) {
                 log.info("Checking layer IDs consistency between storage and database...");
                 layeredItemStore.checkSameLayersOnStorageAndDb();

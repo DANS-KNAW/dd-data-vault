@@ -15,6 +15,8 @@
  */
 package nl.knaw.dans.datavault.db;
 
+import nl.knaw.dans.layerstore.Item;
+import nl.knaw.dans.layerstore.ItemRecord;
 import io.dropwizard.testing.junit5.DAOTestExtension;
 import io.dropwizard.testing.junit5.DropwizardExtensionsSupport;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
@@ -39,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 public class LayerArchiveJobDaoTest {
     public final DAOTestExtension daoTestRule = DAOTestExtension.newBuilder()
         .addEntityClass(LayerArchiveJob.class)
+        .addEntityClass(ItemRecord.class)
         .setProperty("hibernate.dialect", UuidAsCharH2Dialect.class.getName())
         .build();
 
@@ -50,6 +53,14 @@ public class LayerArchiveJobDaoTest {
         daoTestRule.getSessionFactory().getCurrentSession().beginTransaction();
         dao = new LayerArchiveJobDao(daoTestRule.getSessionFactory(), 2);
         reopenDao = new LayerArchiveJobDao(daoTestRule.getSessionFactory(), Type.REOPEN, 1);
+        // Empty layers are not archived; give the layers of the tests an item
+        for (long layerId = 1; layerId <= 3; layerId++) {
+            daoTestRule.getSessionFactory().getCurrentSession()
+                .persist(ItemRecord.builder().layerId(layerId).path("file-" + layerId).type(Item.Type.File).build());
+        }
+        // Committed, so that they are also visible to the sessions of other threads
+        daoTestRule.getSessionFactory().getCurrentSession().getTransaction().commit();
+        daoTestRule.getSessionFactory().getCurrentSession().beginTransaction();
     }
 
     @Test
@@ -436,5 +447,38 @@ public class LayerArchiveJobDaoTest {
     @AfterEach
     public void tearDown() {
         daoTestRule.getSessionFactory().getCurrentSession().getTransaction().rollback();
+    }
+
+    @Test
+    public void register_should_refuse_an_empty_layer() {
+        daoTestRule.getSessionFactory().getCurrentSession()
+            .persist(ItemRecord.builder().layerId(4L).path("").type(Item.Type.Directory).build());
+
+        assertThatThrownBy(() -> dao.register(4L, true))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("contains no items")
+            .hasMessageContaining("layer delete 4");
+        assertThat(dao.list()).isEmpty();
+    }
+
+    @Test
+    public void is_layer_empty_should_only_count_items_other_than_the_root() {
+        daoTestRule.getSessionFactory().getCurrentSession()
+            .persist(ItemRecord.builder().layerId(4L).path("").type(Item.Type.Directory).build());
+
+        assertThat(dao.isLayerEmpty(1L)).isFalse();
+        assertThat(dao.isLayerEmpty(4L)).isTrue();
+        assertThat(dao.isLayerEmpty(5L)).isTrue();
+    }
+
+    @Test
+    public void find_unfinished_should_find_the_unfinished_job_of_any_type() {
+        var archiveJob = dao.register(1L, false);
+        var reopenJob = reopenDao.registerReopen(2L);
+        dao.finish(reopenJob.getId(), Status.SUCCESS, null);
+
+        assertThat(reopenDao.findUnfinished(1L)).contains(archiveJob);
+        assertThat(dao.findUnfinished(2L)).isEmpty();
+        assertThat(dao.findUnfinished(3L)).isEmpty();
     }
 }

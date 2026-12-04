@@ -407,6 +407,17 @@ public class RsyncedDmfTarArchive implements Archive {
             "Moving " + name + " into place");
     }
 
+    /*
+     * Removes the archive on the remote host and any leftover upload, then the local copy of the last upload. Can be repeated safely. dmftar makes the
+     * directories read-only, hence the chmod.
+     */
+    @Override
+    public void delete() throws IOException {
+        runRemote("for d in %s %s; do if [ -e \"$d\" ]; then chmod -R u+w \"$d\" 2>/dev/null || true; rm -rf \"$d\"; fi; done"
+            .formatted(quote(remoteDir.resolve(name)), quote(remoteTransferDir)), "Deleting " + name);
+        deleteLocalDmfTar();
+    }
+
     private void deleteLocalDmfTar() throws IOException {
         Files.deleteIfExists(completeMarker);
         if (Files.exists(localDmfTar)) {

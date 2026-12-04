@@ -185,3 +185,21 @@ window.addEventListener('load', function() {
 | `PENDING`    | `UNARCHIVING` | Unarchiving was interrupted (by a moratorium or a restart of the service) and will be started again                          |
 | `SUCCESS`    | last reached  | The layer has been reopened                                                                                                  |
 | `FAILED`     | last reached  | The reopen failed; see `message`                                                                                             |
+
+### Deleting empty layers
+
+A layer that contains no items anymore, i.e., only the root directory, for example because a [purge](purge.md) removed the only object in it, is deleted
+with `DELETE /layers/{layerId}` of the [API](./to-api.md) or with `data-vault layer delete <ID>`. The service deletes the archive of the layer, then its
+staging directory and finally its records in the database. This cannot be undone. Only an OPEN or CLOSED layer that is not the top layer can be deleted:
+an ARCHIVED layer must be reopened first, so that the service can check that it is empty. The request is refused with `400` for the top layer, an
+ARCHIVED layer or a layer that contains items, and with `409` if the layer has an unfinished archive or reopen job. The jobs of a deleted layer are kept
+in `layer_archive_job` as history; the layer itself is no longer listed, and its status is `404`.
+
+If the deletion is interrupted, for example because the archive host cannot be reached, request it again to complete it. If the service stops after
+the layer has been removed from storage, but before its records were deleted, it deletes those records at the next startup, before the check of the
+layer IDs (`initChecks.layerIds`).
+
+An empty layer is not archived, because its archive would contain no content, only the [padding](#dmftar-optional) needed for the tape storage: a
+request to archive or rearchive it is refused with `409` and a message that points to the delete request. For the same reason, a new top layer
+(`POST /layers`) is refused with `409` while the current top layer is empty, as creating it would archive the current one. An archive job that finds
+its layer empty, for example because it was registered before this rule existed, fails with the same message.

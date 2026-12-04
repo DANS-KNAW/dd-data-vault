@@ -61,9 +61,9 @@ public class PurgeJobTask implements Runnable {
             case NONE -> {
                 var emptyLayers = purgeJobDao.findEmptyLayers(outcome.layers());
                 var layersToRearchive = outcome.layers().stream().filter(layerId -> !emptyLayers.contains(layerId)).toList();
-                purgeJobDao.finish(jobId, Result.SUCCESS, "Object purged. Close and rearchive the layers to rearchive and the empty layers.",
+                purgeJobDao.finish(jobId, Result.SUCCESS, "Object purged. Close and rearchive the layers to rearchive; delete the empty layers.",
                     layersToRearchive, emptyLayers);
-                log.info("PURGED object {} (job {}). Layers to close and rearchive: {}. Empty layers: {}", objectId, jobId,
+                log.info("PURGED object {} (job {}). Layers to close and rearchive: {}. Empty layers, to delete: {}", objectId, jobId,
                     layersToRearchive,
                     emptyLayers);
             }

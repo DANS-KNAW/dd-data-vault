@@ -15,6 +15,8 @@
  */
 package nl.knaw.dans.datavault.core;
 
+import nl.knaw.dans.layerstore.Item;
+import nl.knaw.dans.layerstore.ItemRecord;
 import io.dropwizard.testing.junit5.DAOTestExtension;
 import io.dropwizard.testing.junit5.DropwizardExtensionsSupport;
 import nl.knaw.dans.datavault.core.LayerArchiveJob.Status;
@@ -31,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 public class DbBackedLayerArchiverTest {
     public final DAOTestExtension daoTestRule = DAOTestExtension.newBuilder()
         .addEntityClass(LayerArchiveJob.class)
+        .addEntityClass(ItemRecord.class)
         .setProperty("hibernate.dialect", UuidAsCharH2Dialect.class.getName())
         .build();
 
@@ -42,6 +45,11 @@ public class DbBackedLayerArchiverTest {
         daoTestRule.getSessionFactory().getCurrentSession().beginTransaction();
         dao = new LayerArchiveJobDao(daoTestRule.getSessionFactory(), 2);
         archiver = new DbBackedLayerArchiver(dao);
+        // Empty layers are not archived; give the layers of the tests an item
+        for (long layerId = 1; layerId <= 3; layerId++) {
+            daoTestRule.getSessionFactory().getCurrentSession()
+                .persist(ItemRecord.builder().layerId(layerId).path("file-" + layerId).type(Item.Type.File).build());
+        }
     }
 
     @Test

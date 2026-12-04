@@ -61,11 +61,14 @@ public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements 
      * @param layerId   the layer to archive
      * @param overwrite whether an existing archive must be overwritten
      * @return the new or already existing unfinished job
-     * @throws IllegalStateException if the layer has an unfinished job of another type, or if another job for the layer is registered at the same
-     *                               time
+     * @throws IllegalStateException if the layer has an unfinished job of another type, if another job for the layer is registered at the same time,
+     *                               or if the layer contains no items (see {@link #isLayerEmpty(long)})
      */
     @UnitOfWork
     public synchronized LayerArchiveJob register(long layerId, boolean overwrite) {
+        if (layerIsEmpty(layerId)) {
+            throw new IllegalStateException(emptyLayerMessage(layerId));
+        }
         var active = findActive(layerId);
         if (active.isPresent()) {
             var job = checkType(active.get(), Type.ARCHIVE);
@@ -130,6 +133,47 @@ public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements 
                 "Layer %d already has an unfinished %s job (%s)".formatted(activeJob.getLayerId(), activeJob.getType(), activeJob.getId()));
         }
         return activeJob;
+    }
+
+    /**
+     * Whether the layer contains no items: it has no records other than the one of the root directory, as after a purge that removed everything else
+     * from it. Such a layer must not be archived, as its archive would have no content; it can be deleted instead.
+     *
+     * @param layerId the layer
+     * @return true if the layer has no records other than the root directory (or no records at all)
+     */
+    @UnitOfWork
+    public boolean isLayerEmpty(long layerId) {
+        return layerIsEmpty(layerId);
+    }
+
+    /**
+     * The reason why an empty layer is not archived, for messages to the user.
+     *
+     * @param layerId the layer
+     * @return the message
+     */
+    public static String emptyLayerMessage(long layerId) {
+        return "Layer %d contains no items, so its archive would have no content; delete it instead (DELETE /layers/%d, or 'layer delete %d')"
+            .formatted(layerId, layerId, layerId);
+    }
+
+    /**
+     * Finds the unfinished (PENDING or RUNNING) job of any type for the layer.
+     *
+     * @param layerId the layer
+     * @return the unfinished job, if there is one
+     */
+    @UnitOfWork
+    public Optional<LayerArchiveJob> findUnfinished(long layerId) {
+        return findActive(layerId);
+    }
+
+    private boolean layerIsEmpty(long layerId) {
+        return currentSession()
+            .createQuery("select count(r) from listing_record r where r.layerId = :layerId and r.path <> ''", Long.class)
+            .setParameter("layerId", layerId)
+            .getSingleResult() == 0;
     }
 
     @UnitOfWork

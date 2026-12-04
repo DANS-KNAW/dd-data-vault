@@ -39,12 +39,14 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -78,7 +80,7 @@ public class LayersApiResourceTest {
 
         assertStatus(resource.layersTopGet(), 200, "OPEN", 12L, "archive failed");
         assertStatus(resource.layersPost(), 201, "OPEN", 12L, "archive failed");
-        verify(store).getTopLayerId();
+        verify(store, times(2)).getTopLayerId();
         verify(store).newTopLayer();
     }
 
@@ -358,5 +360,79 @@ public class LayersApiResourceTest {
         assertThat(resource.layersIdsGet(null, "").getStatus()).isEqualTo(400);
         verify(store, never()).listLayerIds();
         verify(store, never()).findLayersWithRecordsUnder(anyString());
+    }
+
+    @Test
+    public void delete_should_delete_the_layer_and_return_204() throws Exception {
+        when(store.getTopLayerId()).thenReturn(ID + 1);
+        when(jobs.findUnfinished(ID)).thenReturn(Optional.empty());
+
+        var response = resource.layersIdDelete(ID);
+
+        assertThat(response.getStatus()).isEqualTo(204);
+        verify(store).deleteLayer(ID);
+    }
+
+    @Test
+    public void delete_should_refuse_the_top_layer_with_400() throws Exception {
+        when(store.getTopLayerId()).thenReturn(ID);
+
+        var response = resource.layersIdDelete(ID);
+
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(response.getEntity().toString()).contains("top layer");
+        verify(store, never()).deleteLayer(anyLong());
+    }
+
+    @Test
+    public void delete_should_refuse_a_layer_with_an_unfinished_job_with_409() throws Exception {
+        when(store.getTopLayerId()).thenReturn(ID + 1);
+        when(jobs.findUnfinished(ID)).thenReturn(Optional.of(job(LayerArchiveJob.Status.PENDING, null)));
+
+        var response = resource.layersIdDelete(ID);
+
+        assertThat(response.getStatus()).isEqualTo(409);
+        assertThat(response.getEntity().toString()).contains("unfinished");
+        verify(store, never()).deleteLayer(anyLong());
+    }
+
+    @Test
+    public void delete_should_return_400_with_the_message_if_the_store_refuses_and_404_for_an_unknown_layer() throws Exception {
+        when(store.getTopLayerId()).thenReturn(ID + 1);
+        when(jobs.findUnfinished(anyLong())).thenReturn(Optional.empty());
+        doThrow(new IllegalStateException("Layer 42 is not empty")).when(store).deleteLayer(ID);
+        doThrow(new IllegalArgumentException("No layer found with id 43")).when(store).deleteLayer(ID + 2);
+
+        var notEmpty = resource.layersIdDelete(ID);
+        var unknown = resource.layersIdDelete(ID + 2);
+
+        assertThat(notEmpty.getStatus()).isEqualTo(400);
+        assertThat(notEmpty.getEntity()).isEqualTo("Layer 42 is not empty");
+        assertThat(unknown.getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    public void archive_and_rearchive_should_return_409_with_the_message_if_the_layer_is_empty() {
+        doThrow(new IllegalStateException(LayerArchiveJobDao.emptyLayerMessage(ID))).when(store).archiveLayer(anyLong(), anyBoolean());
+
+        var archive = resource.layersIdArchivePost(ID);
+        var rearchive = resource.layersIdRearchivePost(ID);
+
+        assertThat(archive.getStatus()).isEqualTo(409);
+        assertThat(archive.getEntity().toString()).contains("layer delete 42");
+        assertThat(rearchive.getStatus()).isEqualTo(409);
+        assertThat(rearchive.getEntity().toString()).contains("layer delete 42");
+    }
+
+    @Test
+    public void create_should_refuse_with_409_while_the_top_layer_is_empty() throws Exception {
+        when(store.getTopLayerId()).thenReturn(ID);
+        when(jobs.isLayerEmpty(ID)).thenReturn(true);
+
+        var response = resource.layersPost();
+
+        assertThat(response.getStatus()).isEqualTo(409);
+        assertThat(response.getEntity().toString()).contains("top layer contains no items");
+        verify(store, never()).newTopLayer();
     }
 }

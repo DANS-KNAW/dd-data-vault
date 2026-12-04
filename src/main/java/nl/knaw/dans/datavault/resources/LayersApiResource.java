@@ -65,7 +65,7 @@ public class LayersApiResource implements LayersApi {
             return Response.status(NOT_FOUND).build();
         }
         catch (IllegalStateException e) {
-            return Response.status(CONFLICT).build();
+            return textResponse(CONFLICT, e.getMessage());
         }
     }
 
@@ -83,6 +83,39 @@ public class LayersApiResource implements LayersApi {
         }
         catch (IOException e) {
             throw new RuntimeException(e);
+        }
+    }
+
+    /*
+     * The storage is changed at once, the records are deleted when the unit of work is committed. If the service stops in between, the records are deleted at
+     * startup (see OcflRepositoryProvider.performInitChecks).
+     */
+    @Override
+    @UnitOfWork
+    public Response layersIdDelete(Long layerId) {
+        try {
+            if (layerId.equals(layeredItemStore.getTopLayerId())) {
+                return textResponse(BAD_REQUEST, "Layer " + layerId + " is the top layer, which cannot be deleted");
+            }
+            var unfinishedJob = archiveJobDao.findUnfinished(layerId);
+            if (unfinishedJob.isPresent()) {
+                var job = unfinishedJob.get();
+                return textResponse(CONFLICT, "Layer %d has an unfinished %s job (%s)".formatted(layerId, job.getType(), job.getId()));
+            }
+            layeredItemStore.deleteLayer(layerId);
+            log.info("Layer {} deleted", layerId);
+            return Response.noContent().build();
+        }
+        catch (IllegalArgumentException e) {
+            return textResponse(NOT_FOUND, e.getMessage());
+        }
+        catch (IllegalStateException e) {
+            return textResponse(BAD_REQUEST, e.getMessage());
+        }
+        catch (IOException e) {
+            log.error("Deleting layer {} failed", layerId, e);
+            return textResponse(INTERNAL_SERVER_ERROR,
+                "Deleting layer " + layerId + " failed: " + e.getMessage() + "; request the deletion again to complete it");
         }
     }
 
@@ -110,7 +143,7 @@ public class LayersApiResource implements LayersApi {
             return Response.status(Response.Status.NOT_FOUND).build();
         }
         catch (IllegalStateException e) {
-            return Response.status(CONFLICT).build();
+            return textResponse(CONFLICT, e.getMessage());
         }
     }
 
@@ -190,13 +223,22 @@ public class LayersApiResource implements LayersApi {
     }
 
     /*
-     * Waits while an object is purged, so that no new top layer is created during the purge.
+     * Waits while an object is purged, so that no new top layer is created during the purge. Refuses an empty top layer here, because once the new top layer
+     * has been created, the old one can no longer be kept from being archived.
      */
     @Override
     @UnitOfWork
     public Response layersPost() {
         try {
-            var layerId = importPurgeGate.runWhileNotPurging(layeredItemStore::newTopLayer);
+            var layerId = importPurgeGate.runWhileNotPurging(() -> {
+                if (archiveJobDao.isLayerEmpty(layeredItemStore.getTopLayerId())) {
+                    return null;
+                }
+                return layeredItemStore.newTopLayer();
+            });
+            if (layerId == null) {
+                return textResponse(CONFLICT, "The top layer contains no items, so its archive would have no content; write something to it first");
+            }
             return Response.status(CREATED).entity(layerStatus(layerId)).build();
         }
         catch (IOException e) {

@@ -10,7 +10,7 @@ operator with the [dd-data-vault-cli]({{ data_vault_cli_purge_url }}) and each s
 
 1. **Restage**: block the object and reopen every layer that contains it.
 2. **Purge**: delete the object from those layers, in a purge job.
-3. **Re-archive**: close and rearchive the changed layers.
+3. **Re-archive**: close and rearchive the changed layers that still contain other items, and delete the ones that are now empty.
 
 Who may request a purge and who approves it is part of the organizational procedure, not of the software. Get the approval before stage 2; the
 reason that you give in stage 2 can refer to it, for example with a ticket number.
@@ -36,8 +36,12 @@ data-vault -r <storageRoot> layer reopen --for-object <object-id>
 
 This blocks the object, so that no new versions of it are imported, and requests a reopen job for every layer that contains anything of the object and
 is not `OPEN`. Reopening an archived layer can take hours or days, because its archive may first have to be recalled from tape (see
-[Layer reopen jobs](index.md#layer-reopen-jobs)). Repeat the command to follow the progress; it does not request anything twice. Stage 1 is done when
-the command reports that all layers of the object are `OPEN`.
+[Layer reopen jobs](index.md#layer-reopen-jobs)). Repeat the command to follow the progress; it does not request anything twice. If a reopen job
+has failed, for example because the recall took longer than `maxRecallWait`, its `latestJob` in the output shows the message, and repeating the command
+requests a new reopen job for that layer. Stage 1 is done when the command reports that all layers of the object are `OPEN`.
+
+The restart of the service that is needed to enable purging (see stage 2) can be done during stage 1: reopen jobs that were interrupted by the
+restart are resumed.
 
 The object stays blocked until it is purged. To abandon the purge, clear the block with `ocfl clear-object-block <object-id>` and close and rearchive
 the reopened layers as in stage 3.
@@ -50,7 +54,7 @@ purge is done.) The setting only controls whether the service accepts new purge 
 finished, also when purging is disabled, for instance a job that was interrupted by a restart of the service. Then start the purge:
 
 ```bash
-data-vault -r <storageRoot> ocfl purge-object <object-id> \ 
+data-vault -r <storageRoot> ocfl purge-object <object-id> \
   --reason "<reason, e.g. a ticket number>" --wait
 ```
 
@@ -58,8 +62,9 @@ The command asks you to confirm by typing the object ID (unless `--yes` is given
 purging is disabled, if the object does not exist or is not blocked, if there already is an unfinished purge job for it, or if not every layer that
 contains it is `OPEN`.
 
-Otherwise, the service creates a purge job, which runs in the background. Purge jobs run one at a time. While a purge job runs or waits to run, no new
-imports are started; the purge job first waits for running imports to finish, and `layer new` waits until the purge job has finished. The purge job:
+Otherwise, the service creates a purge job, which runs in the background. Purge jobs run one at a time. When a purge job starts, no new imports are
+started anymore; the purge job first waits for running imports to finish, and `layer new` waits until the purge job has finished. Imports continue
+afterwards, also if the purge job fails. The purge job:
 
 1. checks again that the object is blocked and that all its layers are `OPEN`; if not, it fails without changing anything;
 2. deletes the object from every layer;
@@ -89,8 +94,8 @@ A finished purge job lists the layers from which the object was removed, other t
 
 After the purge, an object with the same ID can be imported again. It starts at version 1.
 
-Stage 3: re-archive
--------------------
+Stage 3: re-archive and delete
+------------------------------
 
 Until they are rearchived, the archives of the changed layers still contain the purged object. Close and rearchive each layer in `layersToRearchive`:
 
@@ -102,11 +107,25 @@ data-vault -r <storageRoot> layer rearchive <layer-id>
 The archive job checks the layer before it overwrites the old archive, and keeps the old archive aside until the new one is in place. Follow it with
 `layer status <layer-id>`.
 
-Deleting empty layers is not supported yet. Until it is, close and rearchive the layers in `emptyLayers` as well, so that their archives no longer
-contain the object.
+Delete each layer in `emptyLayers`, while it is still `OPEN` (or `CLOSED`):
+
+```bash
+data-vault -r <storageRoot> layer delete <layer-id>
+```
+
+This deletes the layer's archive, its staging directory and its records, and cannot be undone. Only a layer without items, other than the top layer,
+can be deleted, and not while it has an unfinished archive or reopen job. An empty layer cannot be archived or rearchived: its archive would contain
+nothing but [padding](index.md#dmftar-optional), so the request is refused with a message that points to `layer delete`. For the same reason, `layer new` is refused
+while the top layer is empty. If a deletion is interrupted, for example by a lost connection to the archive host, repeat it; if the service stopped
+before the deletion was complete, the service completes it at startup.
 
 If the list of changed layers is not available, close and rearchive every `OPEN` layer other than the top layer
-(`layer list-ids --open`, `layer top`). Do not close the top layer.
+(`layer list-ids --open`, `layer top`), and delete those for which the rearchive request is refused because they are empty. Do not close the top layer.
+
+Stage 3 is done when every layer in `layersToRearchive` is `ARCHIVED` and its latest job (`latestJob` in `layer status <layer-id>`) has succeeded, and
+`layer status` reports every layer in `emptyLayers` as not found. If purging was enabled only for this purge, disable it again and restart the service.
+
+The changed top layer is not rearchived in stage 3: it no longer contains the object, and is archived as usual when it is full.
 
 The changelog
 -------------

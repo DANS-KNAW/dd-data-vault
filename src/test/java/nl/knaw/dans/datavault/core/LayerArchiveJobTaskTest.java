@@ -15,6 +15,8 @@
  */
 package nl.knaw.dans.datavault.core;
 
+import nl.knaw.dans.layerstore.Item;
+import nl.knaw.dans.layerstore.ItemRecord;
 import io.dropwizard.testing.junit5.DAOTestExtension;
 import io.dropwizard.testing.junit5.DropwizardExtensionsSupport;
 import nl.knaw.dans.datavault.core.LayerArchiveJob.Status;
@@ -44,6 +46,7 @@ import static org.mockito.Mockito.when;
 public class LayerArchiveJobTaskTest {
     public final DAOTestExtension daoTestRule = DAOTestExtension.newBuilder()
         .addEntityClass(LayerArchiveJob.class)
+        .addEntityClass(ItemRecord.class)
         .setProperty("hibernate.dialect", UuidAsCharH2Dialect.class.getName())
         .build();
 
@@ -59,6 +62,11 @@ public class LayerArchiveJobTaskTest {
         checker = mock(LayerConsistencyChecker.class);
         store = mock(LayeredItemStore.class);
         factory = new LayerArchiveJobTaskFactory(dao, store, checker);
+        // Empty layers are not archived; give the layers of the tests an item
+        for (long layerId = 1; layerId <= 3; layerId++) {
+            daoTestRule.getSessionFactory().getCurrentSession()
+                .persist(ItemRecord.builder().layerId(layerId).path("file-" + layerId).type(Item.Type.File).build());
+        }
     }
 
     private void registerAndRun() {
@@ -144,5 +152,18 @@ public class LayerArchiveJobTaskTest {
     @AfterEach
     public void tearDown() {
         daoTestRule.getSessionFactory().getCurrentSession().getTransaction().rollback();
+    }
+
+    @Test
+    public void job_for_a_layer_that_has_become_empty_should_fail_without_archiving() throws Exception {
+        dao.register(1L, false);
+        daoTestRule.getSessionFactory().getCurrentSession().createQuery("delete from listing_record where layerId = 1").executeUpdate();
+
+        factory.create(dao.nextInputs().get(0)).run();
+
+        assertThat(theJob().getStatus()).isEqualTo(Status.FAILED);
+        assertThat(theJob().getMessage()).contains("contains no items").contains("layer delete 1");
+        verify(checker, never()).check(anyLong());
+        verify(store, never()).archiveLayerDirectly(anyLong(), anyBoolean());
     }
 }
