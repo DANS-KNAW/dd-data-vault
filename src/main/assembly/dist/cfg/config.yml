@@ -189,6 +189,10 @@ dataVault:
     #     invalidOn: "checksum failure"
     #   # Run dmftar verify on the downloaded copy before unpacking it when a layer is reopened.
     #   verifyDownloadedCopy: false
+    #   # The minimal size of a file on the tape storage. An archive of a layer whose content is smaller gets a file __PADDING__ in its root, with a short
+    #   # explanation followed by NUL bytes, so that it reaches this size. The file is not part of the OCFL storage root and is removed when the layer is
+    #   # unarchived (e.g., when it is reopened).
+    #   minimalArchiveSize: 1G
     #   # The maximum number of layers that are unarchived (when reopening them) in parallel. Each needs room for its dmftar in localTransferRoot.
     #   maxParallelUnarchive: 2
     #   # How to recall the dmftar of an archived layer from tape before the layer is reopened. Both commands are shell commands run on the DMF host

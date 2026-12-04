@@ -15,6 +15,7 @@
  */
 package nl.knaw.dans.datavault.core;
 
+import io.dropwizard.util.DataSize;
 import io.dropwizard.util.Duration;
 import nl.knaw.dans.datavault.config.DmfTarArchiveProviderFactory;
 import nl.knaw.dans.datavault.config.ExternalCommandConfig;
@@ -26,9 +27,11 @@ import org.junit.jupiter.api.TestInfo;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.Semaphore;
@@ -68,7 +71,9 @@ public class RsyncedDmfTarArchiveTest {
             case "$1" in
               -cf)
                 echo run >> "$(dirname "$0")/dmftar.calls"
-                mkdir -p "$2" && echo volume > "$2/0000-volume"
+                [ ! -f "$(dirname "$0")/dmftar.fail" ] || exit 1
+                # The content of the archived directory (the working directory) is copied to content/, so that tests can inspect it
+                mkdir -p "$2" && echo volume > "$2/0000-volume" && cp -r . "$2/content"
                 ;;
               -xf)
                 target=${3#--options=--directory=}
@@ -120,6 +125,8 @@ public class RsyncedDmfTarArchiveTest {
         unarchiveSlots = new Semaphore(1);
         restoreDir = Files.createDirectories(testDir.resolve("restore"));
         config.getRsyncDownload().setExecutable(rsync.toString());
+        // No padding, unless a test sets a minimal size
+        config.setMinimalArchiveSize(DataSize.bytes(0));
     }
 
     private Path script(String name, String body) throws IOException {
@@ -358,6 +365,71 @@ public class RsyncedDmfTarArchiveTest {
         assertThat(stagingDir.resolve("data.txt")).exists();
     }
 
+    @Test
+    public void archiveFrom_pads_a_small_layer_to_the_minimal_archive_size_and_removes_the_padding_from_staging() throws Exception {
+        config.setMinimalArchiveSize(DataSize.kibibytes(64));
+
+        createArchive().archiveFrom(stagingDir);
+
+        var content = remoteRoot.resolve(NAME).resolve("content");
+        var padding = Files.readAllBytes(content.resolve("__PADDING__"));
+        assertThat(FileUtils.sizeOfDirectory(content.toFile())).isEqualTo(64 * 1024);
+        var message = RsyncedDmfTarArchive.PADDING_MESSAGE.formatted(config.getMinimalArchiveSize()).getBytes(StandardCharsets.UTF_8);
+        assertThat(Arrays.copyOf(padding, message.length)).isEqualTo(message);
+        assertThat(new String(message, StandardCharsets.UTF_8)).contains("at least 64 kibibytes");
+        assertThat(Arrays.copyOfRange(padding, message.length, padding.length)).containsOnly((byte) 0);
+        assertThat(stagingDir.resolve("__PADDING__")).doesNotExist();
+        assertThat(stagingDir.resolve("data.txt")).exists();
+    }
+
+    @Test
+    public void archiveFrom_does_not_pad_a_layer_of_at_least_the_minimal_archive_size() throws Exception {
+        config.setMinimalArchiveSize(DataSize.bytes("content".length()));
+
+        createArchive().archiveFrom(stagingDir);
+
+        assertThat(remoteRoot.resolve(NAME).resolve("content").resolve("data.txt")).exists();
+        assertThat(remoteRoot.resolve(NAME).resolve("content").resolve("__PADDING__")).doesNotExist();
+    }
+
+    @Test
+    public void archiveFrom_removes_the_padding_from_staging_also_if_taring_fails() throws Exception {
+        config.setMinimalArchiveSize(DataSize.kibibytes(64));
+        Files.writeString(binDir.resolve("dmftar.fail"), "");
+
+        assertThatThrownBy(() -> createArchive().archiveFrom(stagingDir)).isInstanceOf(Exception.class);
+
+        assertThat(stagingDir.resolve("__PADDING__")).doesNotExist();
+        assertThat(stagingDir.resolve("data.txt")).exists();
+    }
+
+    @Test
+    public void archiveFrom_replaces_a_leftover_padding_in_staging_and_still_reuses_the_cached_dmftar() throws Exception {
+        config.setMinimalArchiveSize(DataSize.kibibytes(64));
+        Files.writeString(binDir.resolve("rsync.fail"), "3");
+        assertThatThrownBy(() -> createArchive().archiveFrom(stagingDir)).isInstanceOf(Exception.class);
+        assertThat(dmftarCalls()).isEqualTo(1);
+        // As if an earlier attempt was interrupted before it could remove the padding
+        Files.writeString(stagingDir.resolve("__PADDING__"), "leftover");
+
+        createArchive().archiveFrom(stagingDir);
+
+        assertThat(dmftarCalls()).isEqualTo(1);
+        assertThat(stagingDir.resolve("__PADDING__")).doesNotExist();
+        assertThat(FileUtils.sizeOfDirectory(remoteRoot.resolve(NAME).resolve("content").toFile())).isEqualTo(64 * 1024);
+    }
+
+    @Test
+    public void unarchiveTo_removes_the_padding() throws Exception {
+        putRemoteArchive();
+        Files.writeString(remoteRoot.resolve(NAME).resolve("__PADDING__"), "padding");
+
+        createArchive().unarchiveTo(restoreDir);
+
+        assertThat(restoreDir.resolve("0000-volume")).exists();
+        assertThat(restoreDir.resolve("__PADDING__")).doesNotExist();
+    }
+
     private void putRemoteArchive() throws IOException {
         Files.createDirectories(remoteRoot.resolve(NAME));
         Files.writeString(remoteRoot.resolve(NAME).resolve("0000-volume"), "volume");
@@ -476,7 +548,8 @@ public class RsyncedDmfTarArchiveTest {
     public void readFile_triggers_moratorium_on_connection_refusal_during_read() throws Exception {
         var remote = mock(Archive.class);
         var in = mock(InputStream.class);
-        when(in.read()).thenThrow(new IOException("Process execution failed (exit=255), stderr: ssh: connect to host localhost port 22: Connection refused"));
+        when(in.read()).thenThrow(
+            new IOException("Process execution failed (exit=255), stderr: ssh: connect to host localhost port 22: Connection refused"));
         when(remote.readFile("file.txt")).thenReturn(in);
 
         var archive = createArchive(remote);

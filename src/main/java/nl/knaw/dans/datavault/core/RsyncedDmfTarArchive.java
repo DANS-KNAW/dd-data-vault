@@ -19,9 +19,11 @@ import lombok.extern.slf4j.Slf4j;
 import nl.knaw.dans.datavault.config.DmfTarArchiveProviderFactory;
 import nl.knaw.dans.layerstore.Archive;
 import nl.knaw.dans.layerstore.Item;
+import nl.knaw.dans.layerstore.ReservedEntries;
 import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.io.FileUtils;
 
+import java.io.BufferedOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -43,8 +45,8 @@ import java.util.concurrent.Semaphore;
 import java.util.regex.Pattern;
 
 /**
- * An {@link Archive} that is a dmftar directory on a remote host, which is not written to the remote host directly by dmftar, but created locally first and then transferred with rsync, so that
- * interrupted connections can be resumed.
+ * An {@link Archive} that is a dmftar directory on a remote host, which is not written to the remote host directly by dmftar, but created locally
+ * first and then transferred with rsync, so that interrupted connections can be resumed.
  * <p>
  * Archiving a layer takes these steps, each of which can be repeated after a failure or a restart of the service:
  * <ol>
@@ -65,6 +67,11 @@ public class RsyncedDmfTarArchive implements Archive {
     public static final String PARTIAL_SUFFIX = ".partial";
     private static final String COMPLETE_MARKER_SUFFIX = ".complete";
     private static final Set<PosixFilePermission> DELETE_PERMISSIONS = PosixFilePermissions.fromString("rwxr-xr-x");
+    static final String PADDING_MESSAGE = """
+        This file exists only to pad this DANS Data Vault layer archive to the minimal archive size of the
+        tape storage (at least %s). It is not part of the OCFL storage root and contains no data.
+        After extracting the layer archives, this file can be removed.
+        """;
 
     private final Archive remoteArchive;
     private final MoratoriumManager moratoriumManager;
@@ -188,8 +195,8 @@ public class RsyncedDmfTarArchive implements Archive {
     }
 
     /**
-     * Downloads the dmftar directory with rsync (retrying and resuming as needed), optionally verifies it, unpacks it into the staging directory and removes the local copy. At most the configured
-     * number of layers is unarchived at the same time.
+     * Downloads the dmftar directory with rsync (retrying and resuming as needed), optionally verifies it, unpacks it into the staging directory and
+     * removes the local copy. At most the configured number of layers is unarchived at the same time.
      */
     @Override
     public void unarchiveTo(Path stagingDir) {
@@ -214,6 +221,7 @@ public class RsyncedDmfTarArchive implements Archive {
                 throw new IllegalStateException("Verification of downloaded " + name + " failed");
             }
             localDmfTarRunner.untarArchive(localDmfTar, stagingDir);
+            Files.deleteIfExists(stagingDir.resolve(ReservedEntries.PADDING_FILE));
             deleteLocalDmfTar();
         }
         catch (IOException e) {
@@ -225,8 +233,8 @@ public class RsyncedDmfTarArchive implements Archive {
     }
 
     /**
-     * Starts the recall of the dmftar from tape on the DMF host. The recall command is expected to return as soon as the recall has been requested, without waiting for it to complete; use
-     * {@link #isRecalled()} to find out when it has. Requesting a recall again is harmless.
+     * Starts the recall of the dmftar from tape on the DMF host. The recall command is expected to return as soon as the recall has been requested,
+     * without waiting for it to complete; use {@link #isRecalled()} to find out when it has. Requesting a recall again is harmless.
      *
      * @throws MoratoriumException    if a moratorium is (or becomes) in effect
      * @throws CommandFailedException if the recall command keeps failing
@@ -238,14 +246,16 @@ public class RsyncedDmfTarArchive implements Archive {
     }
 
     /**
-     * Runs the configured status command on the DMF host and concludes that the dmftar is recalled if none of the configured patterns matches its output.
+     * Runs the configured status command on the DMF host and concludes that the dmftar is recalled if none of the configured patterns matches its
+     * output.
      *
      * @throws MoratoriumException    if a moratorium is (or becomes) in effect
      * @throws CommandFailedException if the status command keeps failing
      */
     @Override
     public boolean isRecalled() {
-        var result = commandRunner.runWithRetry(config.sshCommand(config.getRecall().getStatusCommand()), placeholders, "Checking recall status of " + name, null);
+        var result = commandRunner.runWithRetry(config.sshCommand(config.getRecall().getStatusCommand()), placeholders,
+            "Checking recall status of " + name, null);
         var output = result.output();
         var recalled = notRecalledOn.stream().noneMatch(pattern -> pattern.matcher(output).find());
         log.debug("{} recalled: {}", name, recalled);
@@ -267,17 +277,53 @@ public class RsyncedDmfTarArchive implements Archive {
     }
 
     private void prepareLocalDmfTar(Path stagingDir) throws IOException {
+        // Left over from an interrupted attempt; padding is only added just before taring
+        var padding = stagingDir.resolve(ReservedEntries.PADDING_FILE);
+        Files.deleteIfExists(padding);
         if (isCachedTarValid(stagingDir)) {
             log.info("Reusing complete local dmftar {} from an earlier attempt", localDmfTar);
             return;
         }
         deleteLocalDmfTar();
         // A copy from an earlier attempt may be based on different content, which rsync does not clean up
-        runRemote("if [ -e %1$s ]; then chmod -R u+w %1$s 2>/dev/null || true; rm -rf %1$s; fi".formatted(quote(remoteTransferDir)), "Removing stale upload of " + name);
+        runRemote("if [ -e %1$s ]; then chmod -R u+w %1$s 2>/dev/null || true; rm -rf %1$s; fi".formatted(quote(remoteTransferDir)),
+            "Removing stale upload of " + name);
         Files.createDirectories(localDmfTar.getParent());
         log.info("Creating local dmftar {}", localDmfTar);
-        localDmfTarRunner.tarDirectory(stagingDir, localDmfTar);
+        try {
+            writePaddingIfNeeded(stagingDir, padding);
+            localDmfTarRunner.tarDirectory(stagingDir, localDmfTar);
+        }
+        finally {
+            Files.deleteIfExists(padding);
+        }
         Files.writeString(completeMarker, computeFingerprint(stagingDir));
+    }
+
+    /*
+     * The tape storage requires a minimal file size. A layer whose content is smaller gets a file __PADDING__ in its root, consisting of a message
+     * followed by NUL bytes, so that the archive reaches that size. The file is not an item of the item store (see ReservedEntries), so it is not in the
+     * database, and it is removed again after taring and after unarchiving.
+     */
+    private void writePaddingIfNeeded(Path stagingDir, Path padding) throws IOException {
+        var minimalSize = config.getMinimalArchiveSize().toBytes();
+        var contentSize = FileUtils.sizeOfDirectory(stagingDir.toFile());
+        if (contentSize >= minimalSize) {
+            return;
+        }
+        var message = PADDING_MESSAGE.formatted(config.getMinimalArchiveSize()).getBytes(StandardCharsets.UTF_8);
+        var nulBytes = Math.max(0, minimalSize - contentSize - message.length);
+        log.info("Layer content of {} is {} bytes, less than the minimal archive size {}; adding {} with {} bytes", name, contentSize,
+            config.getMinimalArchiveSize(), ReservedEntries.PADDING_FILE, message.length + nulBytes);
+        try (var out = new BufferedOutputStream(Files.newOutputStream(padding))) {
+            out.write(message);
+            var buffer = new byte[1024 * 1024];
+            for (var remaining = nulBytes; remaining > 0; ) {
+                var count = (int) Math.min(buffer.length, remaining);
+                out.write(buffer, 0, count);
+                remaining -= count;
+            }
+        }
     }
 
     private boolean isCachedTarValid(Path stagingDir) {
@@ -304,6 +350,9 @@ public class RsyncedDmfTarArchive implements Archive {
                 var sortedPaths = stream.sorted().toList();
                 for (var path : sortedPaths) {
                     var relative = stagingDir.relativize(path).toString();
+                    if (ReservedEntries.isReserved(relative)) {
+                        continue;
+                    }
                     digest.update(relative.getBytes(StandardCharsets.UTF_8));
                     if (Files.isDirectory(path)) {
                         digest.update((byte) 1);

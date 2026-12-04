@@ -16,6 +16,7 @@
 package nl.knaw.dans.datavault.config;
 
 import com.fasterxml.jackson.annotation.JsonTypeName;
+import io.dropwizard.util.DataSize;
 import lombok.Data;
 import nl.knaw.dans.datavault.core.ExternalCommandRunner;
 import nl.knaw.dans.datavault.core.LocalDmfTarRunner;
@@ -73,6 +74,10 @@ public class DmfTarArchiveProviderFactory implements ArchiveProviderFactory {
     // Whether to run a local dmftar verify on a downloaded dmftar before unpacking it
     private boolean verifyDownloadedCopy = false;
 
+    // The minimal size of an archive on the tape storage; a smaller layer is padded to this size with a file __PADDING__ in the root of its archive
+    @NotNull
+    private DataSize minimalArchiveSize = DataSize.gigabytes(1);
+
     // The maximum number of layers that are unarchived in parallel; each needs room for its dmftar in localTransferRoot
     @Min(1)
     private int maxParallelUnarchive = 2;
@@ -94,7 +99,8 @@ public class DmfTarArchiveProviderFactory implements ArchiveProviderFactory {
      * Creates the command line for running a script on the remote host.
      */
     public ExternalCommandConfig sshCommand(String script) {
-        return new ExternalCommandConfig(sshExecutable.toString(), List.of("-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "${user}@${host}", script));
+        return new ExternalCommandConfig(sshExecutable.toString(),
+            List.of("-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "${user}@${host}", script));
     }
 
     @Override
@@ -102,7 +108,8 @@ public class DmfTarArchiveProviderFactory implements ArchiveProviderFactory {
         var ssh = new SshRunner(sshExecutable, user, host, archiveRoot);
         var remoteProvider = new DmfTarArchiveProvider(new DmfTarRunner(dmfTarExecutable, ssh, user, host, archiveRoot), ssh);
         var moratoriumManager = new MoratoriumManager(moratorium);
-        return new RsyncedDmfTarArchiveProvider(remoteProvider, this, new Semaphore(maxParallelUnarchive), new ExternalCommandRunner(moratoriumManager, retry), new LocalDmfTarRunner(dmfTarExecutable),
+        return new RsyncedDmfTarArchiveProvider(remoteProvider, this, new Semaphore(maxParallelUnarchive),
+            new ExternalCommandRunner(moratoriumManager, retry), new LocalDmfTarRunner(dmfTarExecutable),
             moratoriumManager);
     }
 }
