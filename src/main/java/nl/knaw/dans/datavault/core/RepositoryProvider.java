@@ -22,12 +22,14 @@ import nl.knaw.dans.datavault.api.OcflObjectDetailsDto;
 import nl.knaw.dans.datavault.api.OcflObjectVersionDto;
 import nl.knaw.dans.datavault.api.OcflVersionDetailsDto;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Provides access to the repository.
@@ -65,6 +67,37 @@ public interface RepositoryProvider extends Managed {
     Optional<Boolean> blockObject(String objectId);
 
     List<String> listObjectIds(Integer limit, Integer offset, Boolean blocked, Boolean ingested);
+
+    /**
+     * Checks whether the object can be purged: it must exist in the OCFL repository, be blocked, and every layer that contains it must be OPEN. The
+     * state of the layers is determined from their staging directories, without contacting the archive. Nothing is changed.
+     *
+     * @param objectId The identifier of the object
+     * @return the first problem found, in the order given above; if there is none, the layers that contain the object
+     */
+    PurgeCheck checkPurge(String objectId);
+
+    /**
+     * Returns the root path of the object, relative to the storage root, according to the storage layout. The object does not need to exist.
+     *
+     * @param objectId The identifier of the object
+     * @return the root path
+     */
+    String getObjectRootPath(String objectId);
+
+    /**
+     * Purges the object: removes it from every layer, appends an entry to the changelog in the storage root and deletes its record from the
+     * vault_object table (which also removes the block). Takes the object lock and repeats the checks of {@link #checkPurge(String)} first; if one
+     * fails, nothing is changed. The caller must make sure that no import runs and no new top layer is created at the same time.
+     *
+     * @param objectId The identifier of the object
+     * @param reason   Why the object is purged, for the changelog
+     * @param jobId    The id of the purge job, for the changelog; may be null
+     * @return the outcome; if the object was purged, the layers other than the top layer from which it was removed
+     * @throws IOException if an I/O error occurs; the database changes are then rolled back, but directories already deleted from the layers stay
+     *                     deleted until the purge is repeated
+     */
+    PurgeCheck purgeObject(String objectId, String reason, UUID jobId) throws IOException;
 
     /**
      * Retrieves the version information for the object identified by the given object id and version number.

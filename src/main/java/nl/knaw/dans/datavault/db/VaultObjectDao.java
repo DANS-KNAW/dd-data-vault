@@ -41,6 +41,10 @@ public class VaultObjectDao extends AbstractDAO<VaultObject> {
         }
     }
 
+    public void delete(VaultObject vaultObject) {
+        currentSession().delete(vaultObject);
+    }
+
     public Optional<VaultObject> findByObjectId(String objectId) {
         var cb = currentSession().getCriteriaBuilder();
         var cq = cb.createQuery(VaultObject.class);

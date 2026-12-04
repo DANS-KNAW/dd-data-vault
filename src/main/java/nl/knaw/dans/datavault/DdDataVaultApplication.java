@@ -30,13 +30,16 @@ import nl.knaw.dans.datavault.api.LayerStatusDto;
 import nl.knaw.dans.datavault.config.DdDataVaultConfig;
 import nl.knaw.dans.datavault.core.ConsistencyCheckTaskFactory;
 import nl.knaw.dans.datavault.core.DbBackedLayerArchiver;
+import nl.knaw.dans.datavault.core.ImportJob;
 import nl.knaw.dans.datavault.core.ImportJobTaskFactory;
+import nl.knaw.dans.datavault.core.ImportPurgeGate;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
 import nl.knaw.dans.datavault.core.LayerArchiveJobTaskFactory;
 import nl.knaw.dans.datavault.core.LayerReopenJobTaskFactory;
 import nl.knaw.dans.datavault.core.LayerThresholdHandler;
 import nl.knaw.dans.datavault.core.OcflRepositoryProvider;
 import nl.knaw.dans.datavault.core.PausableTaskSource;
+import nl.knaw.dans.datavault.core.PurgeJobTaskFactory;
 import nl.knaw.dans.datavault.core.RepositoryProvider;
 import nl.knaw.dans.datavault.core.RsyncedDmfTarArchiveProvider;
 import nl.knaw.dans.datavault.core.UnitOfWorkDeclaringItemStore;
@@ -45,6 +48,7 @@ import nl.knaw.dans.datavault.core.UnitOfWorkDeclaringRepositoryProviderAdapter;
 import nl.knaw.dans.datavault.db.ConsistencyCheckDao;
 import nl.knaw.dans.datavault.db.ImportJobDao;
 import nl.knaw.dans.datavault.db.LayerArchiveJobDao;
+import nl.knaw.dans.datavault.db.PurgeJobDao;
 import nl.knaw.dans.datavault.db.VaultObjectDao;
 import nl.knaw.dans.datavault.db.VaultObjectSchemaMigration;
 import nl.knaw.dans.datavault.resources.ConsistencyChecksApiResource;
@@ -65,6 +69,7 @@ import nl.knaw.dans.lib.ocflext.StoreInventoryDbBackedContentManager;
 import nl.knaw.dans.lib.util.PersistenceProviderImpl;
 import nl.knaw.dans.lib.util.pollingtaskexec.ExecutorServiceTaskScheduler;
 import nl.knaw.dans.lib.util.pollingtaskexec.PollingTaskExecutor;
+import nl.knaw.dans.lib.util.pollingtaskexec.TaskFactory;
 import org.hibernate.SessionFactory;
 
 import java.io.IOException;
@@ -146,6 +151,7 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
                 .minThreads(maxParallelReopenJobs).maxThreads(maxParallelReopenJobs).build())));
         var layerConsistencyChecker = layeredItemStore.getLayerConsistencyChecker();
         var vaultObjectDao = new VaultObjectDao(hibernateBundle.getSessionFactory());
+        var purgeJobDao = uowFactory.create(PurgeJobDao.class, SessionFactory.class, hibernateBundle.getSessionFactory());
         RepositoryProvider ocflRepositoryProvider = createUnitOfWorkAwareProxy(uowFactory, OcflRepositoryProvider.create(
             layeredItemStore,
             configuration.getDataVault().getOcflRepository().getWorkDir(),
@@ -155,7 +161,8 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
             configuration.getDataVault().getOcflRepository().getRootExtensionsInit(),
             configuration.getDataVault().getLayerStore().getInitChecks(),
             configuration.getDataVault().getOcflRepository().getRootExtensionsInitChecks(),
-            vaultObjectDao
+            vaultObjectDao,
+            purgeJobDao
         ));
         environment.lifecycle().manage(ocflRepositoryProvider);
         var importBatchDao = new ImportJobDao(hibernateBundle.getSessionFactory());
@@ -164,11 +171,20 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
             configuration.getDataVault().getIngest().getInbox(),
             configuration.getDataVault().getIngest().getOutbox()
         ));
-        environment.jersey().register(new LayersApiResource(layeredItemStore, archiveJobDao, reopenJobDao));
+        var importPurgeGate = new ImportPurgeGate();
+        environment.jersey().register(new LayersApiResource(layeredItemStore, archiveJobDao, reopenJobDao, importPurgeGate));
         environment.jersey().register(new MoratoriumExceptionMapper());
-        environment.jersey().register(new ItemstoreApiResource(createUnitOfWorkAwareProxy(uowFactory, layeredItemStore), configuration.getDataVault().getItemstore()));
+        environment.jersey().register(
+            new ItemstoreApiResource(createUnitOfWorkAwareProxy(uowFactory, layeredItemStore), configuration.getDataVault().getItemstore()));
         environment.jersey().register(new ObjectsApiResource(ocflRepositoryProvider));
-        environment.jersey().register(new OcflApiResource(ocflRepositoryProvider));
+        var purgeConfig = configuration.getDataVault().getPurge();
+        environment.jersey().register(new OcflApiResource(ocflRepositoryProvider, purgeJobDao, purgeConfig.isEnabled()));
+        environment.lifecycle().manage(new PollingTaskExecutor<>(
+            "purge-task-executor",
+            environment.lifecycle().scheduledExecutorService("purge-executor").build(),
+            purgeConfig.getPollingInterval().toJavaDuration(),
+            purgeJobDao,
+            new PurgeJobTaskFactory(purgeJobDao, ocflRepositoryProvider, importPurgeGate)));
         environment.jersey().register(new ObjectVersionPropertiesApiResource(ocflRepositoryProvider));
         environment.jersey().register(new DefaultApiResource());
 
@@ -181,13 +197,15 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
                 configuration.getDataVault().getLayerStore().getConsistencyCheckExecutor().getPollingInterval().toJavaDuration(),
                 consistencyCheckDao,
                 new ConsistencyCheckTaskFactory(uowFactory, consistencyCheckDao, layeredItemStore))));
+        // While a purge job runs or waits to run, no new import jobs are started; running imports hold the read lock of the gate
+        var importJobSource = new PausableTaskSource<>(importBatchDao, importPurgeGate::isImportPaused);
         environment.lifecycle().manage(createUnitOfWorkAwareProxy(uowFactory,
             new PollingTaskExecutor<>(
                 "import-executor-task-executor",
                 environment.lifecycle().scheduledExecutorService("import-executor").build(),
                 configuration.getDataVault().getIngest().getPollingInterval().toJavaDuration(),
-                importBatchDao,
-                new ImportJobTaskFactory(
+                importJobSource,
+                guardImports(importPurgeGate, new ImportJobTaskFactory(
                     uowFactory,
                     configuration.getDataVault().getIngest().getInbox(),
                     configuration.getDataVault().getIngest().getOutbox(),
@@ -195,12 +213,17 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
                     environment.lifecycle().executorService("import-worker").build(),
                     ocflRepositoryProvider,
                     Pattern.compile(configuration.getDataVault().getValidObjectIdentifierPattern()),
-                    createUnitOfWorkAwareProxy(uowFactory, layeredItemStore, configuration.getDataVault().getLayerStore().getLayerArchivingThreshold().toBytes()),
+                    createUnitOfWorkAwareProxy(uowFactory, layeredItemStore,
+                        configuration.getDataVault().getLayerStore().getLayerArchivingThreshold().toBytes()),
                     configuration.getDataVault().getIngest().isAutoclean()
-                )
+                ))
             )
         ));
 
+    }
+
+    private static TaskFactory<ImportJob> guardImports(ImportPurgeGate importPurgeGate, TaskFactory<ImportJob> taskFactory) {
+        return record -> importPurgeGate.guardImport(taskFactory.create(record));
     }
 
     public static void configureObjectMapper(ObjectMapper mapper) {
@@ -212,7 +235,8 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
 
     private RepositoryProvider createUnitOfWorkAwareProxy(UnitOfWorkAwareProxyFactory uowFactory, RepositoryProvider repositoryProvider) {
         return uowFactory
-            .create(UnitOfWorkDeclaringRepositoryProviderAdapter.class, new Class<?>[] { RepositoryProvider.class }, new Object[] { repositoryProvider });
+            .create(UnitOfWorkDeclaringRepositoryProviderAdapter.class, new Class<?>[] { RepositoryProvider.class },
+                new Object[] { repositoryProvider });
     }
 
     private <R> PollingTaskExecutor<R> createUnitOfWorkAwareProxy(UnitOfWorkAwareProxyFactory uowFactory, PollingTaskExecutor<R> executor) {
@@ -220,13 +244,15 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
             .create(PollingTaskExecutor.class, new Class<?>[] { PollingTaskExecutor.class }, new Object[] { executor });
     }
 
-    private UnitOfWorkDeclaringLayerConsistencyChecker createUnitOfWorkAwareProxy(UnitOfWorkAwareProxyFactory uowFactory, LayerConsistencyChecker delegate) {
+    private UnitOfWorkDeclaringLayerConsistencyChecker createUnitOfWorkAwareProxy(UnitOfWorkAwareProxyFactory uowFactory,
+        LayerConsistencyChecker delegate) {
         return uowFactory
             .create(UnitOfWorkDeclaringLayerConsistencyChecker.class, new Class<?>[] { LayerConsistencyChecker.class },
                 new Object[] { delegate });
     }
 
-    private LayerThresholdHandler createUnitOfWorkAwareProxy(UnitOfWorkAwareProxyFactory uowFactory, LayeredItemStore layeredItemStore, long threshold) {
+    private LayerThresholdHandler createUnitOfWorkAwareProxy(UnitOfWorkAwareProxyFactory uowFactory, LayeredItemStore layeredItemStore,
+        long threshold) {
         return uowFactory
             .create(LayerThresholdHandler.class, new Class<?>[] { LayeredItemStore.class, long.class },
                 new Object[] { layeredItemStore, threshold });

@@ -16,6 +16,7 @@
 package nl.knaw.dans.datavault.resources;
 
 import io.dropwizard.jackson.Jackson;
+import nl.knaw.dans.datavault.core.ImportPurgeGate;
 import nl.knaw.dans.datavault.LayerStatusJsonMixin;
 import nl.knaw.dans.datavault.api.LayerJobDto;
 import nl.knaw.dans.datavault.api.LayerStatusDto;
@@ -53,7 +54,7 @@ public class LayersApiResourceTest {
     private final LayeredItemStore store = mock(LayeredItemStore.class);
     private final LayerArchiveJobDao jobs = mock(LayerArchiveJobDao.class);
     private final LayerArchiveJobDao reopenJobs = mock(LayerArchiveJobDao.class);
-    private final LayersApiResource resource = new LayersApiResource(store, jobs, reopenJobs);
+    private final LayersApiResource resource = new LayersApiResource(store, jobs, reopenJobs, new ImportPurgeGate());
 
     @Test
     public void id_returns_open_and_closed_status_with_size() throws Exception {

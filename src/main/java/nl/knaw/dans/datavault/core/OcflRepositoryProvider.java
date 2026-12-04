@@ -44,11 +44,13 @@ import nl.knaw.dans.datavault.api.OcflVersionDetailsDto;
 import nl.knaw.dans.datavault.config.InitChecksConfig;
 import nl.knaw.dans.datavault.config.RootExtensionsInitChecksConfig;
 import nl.knaw.dans.datavault.config.RootExtensionsInitEdit;
+import nl.knaw.dans.datavault.db.PurgeJobDao;
 import nl.knaw.dans.datavault.db.VaultObjectDao;
 import nl.knaw.dans.layerstore.Item;
 import nl.knaw.dans.layerstore.ItemsMismatchException;
 import nl.knaw.dans.layerstore.LayerConsistencyChecker;
 import nl.knaw.dans.layerstore.LayerIdsMismatchException;
+import nl.knaw.dans.layerstore.LayerState;
 import nl.knaw.dans.layerstore.LayeredItemStore;
 import nl.knaw.dans.lib.ocflext.LayeredStorage;
 import org.apache.commons.io.FileUtils;
@@ -71,6 +73,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static java.nio.file.StandardCopyOption.COPY_ATTRIBUTES;
@@ -105,6 +108,10 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
     private final RootExtensionsInitChecksConfig rootExtensionsInitChecks;
     @NonNull
     private final VaultObjectDao vaultObjectDao;
+    /**
+     * Optional: if set, the startup check of the top layer tolerates items missing on storage that an incomplete purge has deleted.
+     */
+    private final PurgeJobDao purgeJobDao;
 
     private OcflRepository ocflRepository;
     private OcflStorage ocflStorage;
@@ -114,10 +121,10 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
     @Builder
     public static OcflRepositoryProvider create(LayeredItemStore itemStore, Path workDir, LayerConsistencyChecker layerConsistencyChecker,
         Path rootExtensionsSourcePath, Path rootDocsSourcePath, List<RootExtensionsInitEdit> rootExtensionsInitEdits, InitChecksConfig initChecks,
-        RootExtensionsInitChecksConfig rootExtensionsInitChecks, @NonNull VaultObjectDao vaultObjectDao) {
+        RootExtensionsInitChecksConfig rootExtensionsInitChecks, @NonNull VaultObjectDao vaultObjectDao, PurgeJobDao purgeJobDao) {
         return new OcflRepositoryProvider(itemStore, workDir, layerConsistencyChecker, rootExtensionsSourcePath, rootDocsSourcePath,
             rootExtensionsInitEdits, initChecks,
-            rootExtensionsInitChecks, vaultObjectDao);
+            rootExtensionsInitChecks, vaultObjectDao, purgeJobDao);
     }
 
     private static Object getNodeToReplace(RootExtensionsInitEdit edit, Object matchesRaw) {
@@ -224,6 +231,48 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
             vaultObjectDao.save(object);
             return true;
         });
+    }
+
+    @Override
+    public PurgeCheck checkPurge(String objectId) {
+        if (ocflRepository == null) {
+            throw new IllegalStateException("OCFL repository is not yet started");
+        }
+        if (!ocflRepository.containsObject(objectId)) {
+            return PurgeCheck.notFound();
+        }
+        if (!isObjectBlocked(objectId).orElse(false)) {
+            return PurgeCheck.notBlocked();
+        }
+        var layers = layeredItemStore.findLayersWithRecordsUnder(ocflStorage.objectRootPath(objectId));
+        var notOpen = layers.stream()
+            .filter(layerId -> layeredItemStore.getStagedLayerState(layerId).orElse(LayerState.ARCHIVED) != LayerState.OPEN)
+            .toList();
+        return notOpen.isEmpty() ? PurgeCheck.ok(layers) : PurgeCheck.layersNotOpen(notOpen);
+    }
+
+    @Override
+    public String getObjectRootPath(String objectId) {
+        if (ocflStorage == null) {
+            throw new IllegalStateException("OCFL repository is not yet started");
+        }
+        return ocflStorage.objectRootPath(objectId);
+    }
+
+    @Override
+    public PurgeCheck purgeObject(String objectId, String reason, UUID jobId) throws IOException {
+        vaultObjectDao.lockObject(objectId);
+        var check = checkPurge(objectId);
+        if (!check.isOk()) {
+            return check;
+        }
+        log.info("Purging object {} from layers {}", objectId, check.layers());
+        ocflRepository.purgeObject(objectId);
+        new StorageRootChangelog(layeredItemStore).appendPurge(Instant.now(), objectId, reason, jobId);
+        // Last change, so that an interrupted purge still finds the object blocked when it is resumed
+        vaultObjectDao.findByObjectId(objectId).ifPresent(vaultObjectDao::delete);
+        var topLayerId = layeredItemStore.getTopLayerId();
+        return PurgeCheck.ok(check.layers().stream().filter(layerId -> !layerId.equals(topLayerId)).toList());
     }
 
     @Override
@@ -528,8 +577,9 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
             }
             if (initChecks.isTopLayerListingRecords()) {
                 log.info("Checking top layer listing records consistency...");
-                layerConsistencyChecker.check(layeredItemStore.getTopLayerId());
-                log.info("Top layer listing records OK.");
+                if (checkTopLayerListingRecords(layeredItemStore.getTopLayerId())) {
+                    log.info("Top layer listing records OK.");
+                }
             }
             else {
                 log.warn("Initial check of top layer listing records consistency has been disabled.");
@@ -538,6 +588,42 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
         catch (IOException | LayerIdsMismatchException | ItemsMismatchException e) {
             throw new IllegalStateException("Initialization check revealed consistency issues", e);
         }
+    }
+
+    /*
+     * A purge deletes the files of an object from storage and writes the changelog before its changes to the database are committed. If it is
+     * interrupted or fails halfway, the database is rolled back: the files that were already deleted are missing on storage, and a changelog that
+     * the top layer did not have yet is missing in the database. Those items are left out of the check, so that the service can start and the purge
+     * job, or a new purge of the object, can complete the purge (the next entry in the changelog overwrites it with the copy in the database plus the
+     * entry). Any other mismatch still fails the check. Returns whether the top layer matches the database completely.
+     */
+    private boolean checkTopLayerListingRecords(long topLayerId) throws IOException, ItemsMismatchException {
+        try {
+            layerConsistencyChecker.check(topLayerId);
+            return true;
+        }
+        catch (ItemsMismatchException e) {
+            var rootPaths = purgeJobDao == null ? List.<String> of() : purgeJobDao.findRootPathsOfIncompletePurges();
+            if (rootPaths.isEmpty()) {
+                throw e;
+            }
+            var unexplainedMissingInDb = e.getMissingInDb().stream().filter(item -> !item.getPath().equals(StorageRootChangelog.PATH)).toList();
+            var unexplainedMissingInStorage = e.getMissingInStorage().stream().filter(item -> !isDeletedByPurge(item, rootPaths)).toList();
+            if (!unexplainedMissingInDb.isEmpty() || !unexplainedMissingInStorage.isEmpty()) {
+                throw new ItemsMismatchException(unexplainedMissingInDb, unexplainedMissingInStorage);
+            }
+            log.warn("Top layer {} does not match the database, but only in items of unfinished or failed purges of objects with root paths {}: "
+                    + "missing in database: {}, missing on storage: {} item(s). The purge job, or a new purge of these objects, completes the purge",
+                topLayerId, rootPaths, e.getMissingInDb(), e.getMissingInStorage().size());
+            return false;
+        }
+    }
+
+    private static boolean isDeletedByPurge(Item item, List<String> rootPaths) {
+        var path = item.getPath();
+        return rootPaths.stream().anyMatch(rootPath -> path.equals(rootPath) || path.startsWith(rootPath + "/")
+            // A purge also deletes the parent directories that it leaves empty
+            || (item.getType() == Item.Type.Directory && rootPath.startsWith(path + "/")));
     }
 
     private void addExtensions() throws IOException {
