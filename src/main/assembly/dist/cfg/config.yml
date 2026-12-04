@@ -125,8 +125,8 @@ dataVault:
       deleteFiles: false
 
   #
-  # Purging objects (stage 2 of the purge procedure: see the documentation). A purge removes an object from every layer of the vault and cannot be
-  # undone, so it is disabled by default. Enable it only temporarily, when an approved purge has to be done.
+  # Purging objects (stage 2 of the purge procedure, see https://dans-knaw.github.io/dd-data-vault/purge/). A purge removes an object from every layer
+  # of the vault and cannot be undone, so it is disabled by default. Enable it only temporarily, when an approved purge has to be done.
   #
   purge:
     enabled: false
