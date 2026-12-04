@@ -105,7 +105,7 @@ public class OcflApiResourcePurgeTest {
         var conflict = (PurgeConflictDto) response.getEntity();
         assertThat(conflict.getUnfinishedJob().getId()).isEqualTo(unfinished.getId());
         assertThat(conflict.getLayersNotOpen()).isEmpty();
-        verify(purgeJobDao, never()).createUnlessUnfinished(anyString(), anyString());
+        verify(purgeJobDao, never()).createUnlessUnfinished(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -117,7 +117,7 @@ public class OcflApiResourcePurgeTest {
 
         assertThat(response.getStatus()).isEqualTo(409);
         assertThat(((PurgeConflictDto) response.getEntity()).getLayersNotOpen()).containsExactly(1L, 3L);
-        verify(purgeJobDao, never()).createUnlessUnfinished(anyString(), anyString());
+        verify(purgeJobDao, never()).createUnlessUnfinished(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -125,7 +125,8 @@ public class OcflApiResourcePurgeTest {
         when(repositoryProvider.checkPurge(OBJECT_ID)).thenReturn(PurgeCheck.ok(List.of(1L, 2L)));
         when(purgeJobDao.findUnfinishedByObjectId(OBJECT_ID)).thenReturn(Optional.empty());
         var job = job();
-        when(purgeJobDao.createUnlessUnfinished(OBJECT_ID, "reason")).thenReturn(new CreateResult(job, true));
+        when(repositoryProvider.getObjectRootPath(OBJECT_ID)).thenReturn("root/path");
+        when(purgeJobDao.createUnlessUnfinished(OBJECT_ID, "root/path", "reason")).thenReturn(new CreateResult(job, true));
 
         var response = resource.ocflObjectsIdPurgePost(OBJECT_ID, new PurgeRequestDto().reason("reason"));
 

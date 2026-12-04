@@ -58,6 +58,13 @@ public class PurgeJob {
     @Column(name = "object_id", nullable = false, length = 1024)
     private String objectId;
 
+    /**
+     * The root path of the object, relative to the storage root. Recorded when the job is created, so that the service can still find the object's
+     * items after a purge that was interrupted or failed halfway (see {@link OcflRepositoryProvider#start()}).
+     */
+    @Column(name = "object_root_path", length = 1024)
+    private String objectRootPath;
+
     @Column(name = "reason", nullable = false)
     @Lob
     private String reason;

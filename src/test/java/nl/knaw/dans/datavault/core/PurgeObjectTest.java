@@ -21,9 +21,11 @@ import nl.knaw.dans.datavault.config.InitChecksConfig;
 import nl.knaw.dans.datavault.config.RootExtensionsInitChecksConfig;
 import nl.knaw.dans.datavault.core.PurgeJob.Result;
 import nl.knaw.dans.datavault.db.PurgeJobDao;
+import nl.knaw.dans.datavault.db.PurgeJobDao.CreateResult;
 import nl.knaw.dans.datavault.db.UuidAsCharH2Dialect;
 import nl.knaw.dans.datavault.db.VaultObjectDao;
 import nl.knaw.dans.layerstore.ItemRecord;
+import nl.knaw.dans.layerstore.ItemsMismatchException;
 import nl.knaw.dans.layerstore.LayerDatabaseImpl;
 import nl.knaw.dans.layerstore.LayerState;
 import nl.knaw.dans.layerstore.LayeredItemStore;
@@ -50,6 +52,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
@@ -78,11 +81,12 @@ public class PurgeObjectTest extends AbstractTestFixture {
     private RepositoryProvider provider;
     private PurgeJobDao purgeJobDao;
     private final ImportPurgeGate gate = new ImportPurgeGate();
+    private Path rootDocsPath;
 
     @BeforeEach
     public void setUp() throws Exception {
         super.setUp();
-        var rootDocsPath = testDir.resolve("root-docs");
+        rootDocsPath = testDir.resolve("root-docs");
         FileUtils.copyDirectory(Path.of("target/dans-ocfl-extensions/extension-docs/").toFile(), rootDocsPath.toFile());
         FileUtils.copyDirectory(Path.of("target/dans-ocfl-extensions/schemas/").toFile(), rootDocsPath.toFile());
         itemStore = new LayeredItemStore.Builder()
@@ -94,16 +98,7 @@ public class PurgeObjectTest extends AbstractTestFixture {
         // lockObject uses a PostgreSQL advisory lock, which is not available in H2
         vaultObjectDao = spy(new VaultObjectDao(db.getSessionFactory()));
         doNothing().when(vaultObjectDao).lockObject(anyString());
-        ocflRepositoryProvider = OcflRepositoryProvider.builder()
-            .itemStore(itemStore)
-            .layerConsistencyChecker(itemStore.getLayerConsistencyChecker())
-            .rootExtensionsSourcePath(Path.of("src/main/assembly/dist/cfg/ocfl-root-extensions"))
-            .rootDocsSourcePath(rootDocsPath)
-            .workDir(testDir.resolve("work-dir"))
-            .initChecks(new InitChecksConfig())
-            .rootExtensionsInitChecks(new RootExtensionsInitChecksConfig())
-            .vaultObjectDao(vaultObjectDao)
-            .build();
+        ocflRepositoryProvider = createProvider("work-dir", null);
         db.inTransaction(() -> ocflRepositoryProvider.start());
         provider = transactional(ocflRepositoryProvider);
         purgeJobDao = new TransactionalPurgeJobDao(db);
@@ -180,7 +175,7 @@ public class PurgeObjectTest extends AbstractTestFixture {
         // Given
         addObjectVersion(OBJECT_ID, 1);
         block(OBJECT_ID);
-        var created = purgeJobDao.createUnlessUnfinished(OBJECT_ID, "reason");
+        var created = createJob(OBJECT_ID, "reason");
         provider.clearObjectBlock(OBJECT_ID);
 
         // When
@@ -198,7 +193,7 @@ public class PurgeObjectTest extends AbstractTestFixture {
         // Given
         var layers = addObjectInThreeLayersAndReopenThem();
         block(OBJECT_ID);
-        var created = purgeJobDao.createUnlessUnfinished(OBJECT_ID, "reason");
+        var created = createJob(OBJECT_ID, "reason");
         db.inTransaction(() -> {
             itemStore.closeLayer(layers.get(1));
             return null;
@@ -242,11 +237,73 @@ public class PurgeObjectTest extends AbstractTestFixture {
     }
 
     @Test
+    public void service_should_start_after_a_purge_that_failed_halfway_and_a_new_purge_should_complete() throws Exception {
+        // Given: the files of the object were deleted from storage, but the changes to the database were rolled back
+        addObjectInThreeLayersAndReopenThem();
+        var rootPath = rootPath(OBJECT_ID);
+        block(OBJECT_ID);
+        doThrow(new IllegalStateException("simulated failure")).doCallRealMethod().when(vaultObjectDao).delete(any());
+        assertThat(runPurgeJob(OBJECT_ID, "reason").getResult()).isEqualTo(Result.FAILED);
+        assertThat(topLayerStagingDir().resolve(rootPath)).doesNotExist();
+        assertThatThrownBy(() -> restart(null)).hasRootCauseInstanceOf(ItemsMismatchException.class);
+
+        // When
+        restart(new PurgeJobDao(db.getSessionFactory()));
+        var retried = runPurgeJob(OBJECT_ID, "reason");
+
+        // Then
+        assertThat(retried.getResult()).isEqualTo(Result.SUCCESS);
+        restart(null);
+    }
+
+    @Test
+    public void service_should_start_after_a_purge_that_was_interrupted_and_resume_it() throws Exception {
+        // Given: an interrupted purge deleted one file of the object from storage, but nothing from the database
+        addObjectVersion(OBJECT_ID, 1);
+        var rootPath = rootPath(OBJECT_ID);
+        block(OBJECT_ID);
+        var created = createJob(OBJECT_ID, "reason");
+        purgeJobDao.start(created.job().getId());
+        Files.delete(topLayerStagingDir().resolve(rootPath).resolve("v1/content/file1.txt"));
+        assertThatThrownBy(() -> restart(null)).hasRootCauseInstanceOf(ItemsMismatchException.class);
+
+        // When
+        restart(new PurgeJobDao(db.getSessionFactory()));
+        var resumed = runJob(purgeJobDao.nextInput().orElseThrow().getId());
+
+        // Then
+        assertThat(resumed.getId()).isEqualTo(created.job().getId());
+        assertThat(resumed.getResult()).isEqualTo(Result.SUCCESS);
+        assertThat(topLayerStagingDir().resolve(rootPath)).doesNotExist();
+        restart(null);
+    }
+
+    @Test
+    public void startup_check_should_still_fail_on_items_missing_outside_the_objects_with_an_incomplete_purge() throws Exception {
+        // Given
+        addObjectVersion(OBJECT_ID, 1);
+        addObjectVersion(OTHER_OBJECT_ID, 1);
+        var rootPath = rootPath(OBJECT_ID);
+        var otherInventory = rootPath(OTHER_OBJECT_ID) + "/inventory.json";
+        block(OBJECT_ID);
+        doThrow(new IllegalStateException("simulated failure")).doCallRealMethod().when(vaultObjectDao).delete(any());
+        assertThat(runPurgeJob(OBJECT_ID, "reason").getResult()).isEqualTo(Result.FAILED);
+        Files.delete(topLayerStagingDir().resolve(otherInventory));
+
+        // When / Then
+        assertThatThrownBy(() -> restart(new PurgeJobDao(db.getSessionFactory())))
+            .hasRootCauseInstanceOf(ItemsMismatchException.class)
+            .rootCause()
+            .hasMessageContaining(otherInventory)
+            .hasMessageNotContaining(rootPath + "/");
+    }
+
+    @Test
     public void a_started_but_unfinished_job_should_be_resumed_and_complete() throws Exception {
         // Given
         addObjectVersion(OBJECT_ID, 1);
         block(OBJECT_ID);
-        var created = purgeJobDao.createUnlessUnfinished(OBJECT_ID, "reason");
+        var created = createJob(OBJECT_ID, "reason");
         purgeJobDao.start(created.job().getId());
 
         // When
@@ -263,9 +320,9 @@ public class PurgeObjectTest extends AbstractTestFixture {
         // Given
         addObjectVersion(OBJECT_ID, 1);
         block(OBJECT_ID);
-        var first = purgeJobDao.createUnlessUnfinished(OBJECT_ID, "reason").job();
+        var first = createJob(OBJECT_ID, "reason").job();
         runJob(first.getId());
-        var second = purgeJobDao.createUnlessUnfinished(OBJECT_ID, "reason").job();
+        var second = createJob(OBJECT_ID, "reason").job();
 
         // When
         var job = runJob(second.getId());
@@ -309,7 +366,7 @@ public class PurgeObjectTest extends AbstractTestFixture {
                 }
                 return invoke(provider, method, args);
             });
-        var created = purgeJobDao.createUnlessUnfinished(OBJECT_ID, "reason");
+        var created = createJob(OBJECT_ID, "reason");
 
         // When
         new PurgeJobTask(created.job().getId(), purgeJobDao, observingProvider, gate).run();
@@ -364,6 +421,33 @@ public class PurgeObjectTest extends AbstractTestFixture {
         return versionDir;
     }
 
+    private OcflRepositoryProvider createProvider(String workDir, PurgeJobDao dao) {
+        return OcflRepositoryProvider.builder()
+            .itemStore(itemStore)
+            .layerConsistencyChecker(itemStore.getLayerConsistencyChecker())
+            .rootExtensionsSourcePath(Path.of("src/main/assembly/dist/cfg/ocfl-root-extensions"))
+            .rootDocsSourcePath(rootDocsPath)
+            .workDir(testDir.resolve(workDir))
+            .initChecks(new InitChecksConfig())
+            .rootExtensionsInitChecks(new RootExtensionsInitChecksConfig())
+            .vaultObjectDao(vaultObjectDao)
+            .purgeJobDao(dao)
+            .build();
+    }
+
+    /*
+     * Starts a second provider on the same storage and database, as a restart of the service does, with or without the purge job DAO that makes the
+     * startup check tolerate the items of incomplete purges. Runs in one transaction, so the DAO must not start one of its own.
+     */
+    private void restart(PurgeJobDao dao) {
+        var restarted = createProvider("work-dir-restarted", dao);
+        db.inTransaction(() -> restarted.start());
+    }
+
+    private Path topLayerStagingDir() {
+        return testDir.resolve("layer-staging-root").resolve(itemStore.getTopLayerId().toString());
+    }
+
     private void block(String objectId) {
         assertThat(provider.blockObject(objectId)).contains(true);
     }
@@ -381,9 +465,13 @@ public class PurgeObjectTest extends AbstractTestFixture {
     }
 
     private PurgeJob runPurgeJob(String objectId, String reason) {
-        var created = purgeJobDao.createUnlessUnfinished(objectId, reason);
+        var created = createJob(objectId, reason);
         assertThat(created.created()).isTrue();
         return runJob(created.job().getId());
+    }
+
+    private CreateResult createJob(String objectId, String reason) {
+        return purgeJobDao.createUnlessUnfinished(objectId, provider.getObjectRootPath(objectId), reason);
     }
 
     private PurgeJob runJob(UUID jobId) {
@@ -436,8 +524,13 @@ public class PurgeObjectTest extends AbstractTestFixture {
         }
 
         @Override
-        public CreateResult createUnlessUnfinished(String objectId, String reason) {
-            return db.inTransaction(() -> super.createUnlessUnfinished(objectId, reason));
+        public CreateResult createUnlessUnfinished(String objectId, String objectRootPath, String reason) {
+            return db.inTransaction(() -> super.createUnlessUnfinished(objectId, objectRootPath, reason));
+        }
+
+        @Override
+        public List<String> findRootPathsOfIncompletePurges() {
+            return db.inTransaction(super::findRootPathsOfIncompletePurges);
         }
 
         @Override

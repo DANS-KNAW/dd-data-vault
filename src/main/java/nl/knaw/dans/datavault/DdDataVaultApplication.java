@@ -151,6 +151,7 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
                 .minThreads(maxParallelReopenJobs).maxThreads(maxParallelReopenJobs).build())));
         var layerConsistencyChecker = layeredItemStore.getLayerConsistencyChecker();
         var vaultObjectDao = new VaultObjectDao(hibernateBundle.getSessionFactory());
+        var purgeJobDao = uowFactory.create(PurgeJobDao.class, SessionFactory.class, hibernateBundle.getSessionFactory());
         RepositoryProvider ocflRepositoryProvider = createUnitOfWorkAwareProxy(uowFactory, OcflRepositoryProvider.create(
             layeredItemStore,
             configuration.getDataVault().getOcflRepository().getWorkDir(),
@@ -160,7 +161,8 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
             configuration.getDataVault().getOcflRepository().getRootExtensionsInit(),
             configuration.getDataVault().getLayerStore().getInitChecks(),
             configuration.getDataVault().getOcflRepository().getRootExtensionsInitChecks(),
-            vaultObjectDao
+            vaultObjectDao,
+            purgeJobDao
         ));
         environment.lifecycle().manage(ocflRepositoryProvider);
         var importBatchDao = new ImportJobDao(hibernateBundle.getSessionFactory());
@@ -176,7 +178,6 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
             new ItemstoreApiResource(createUnitOfWorkAwareProxy(uowFactory, layeredItemStore), configuration.getDataVault().getItemstore()));
         environment.jersey().register(new ObjectsApiResource(ocflRepositoryProvider));
         var purgeConfig = configuration.getDataVault().getPurge();
-        var purgeJobDao = uowFactory.create(PurgeJobDao.class, SessionFactory.class, hibernateBundle.getSessionFactory());
         environment.jersey().register(new OcflApiResource(ocflRepositoryProvider, purgeJobDao, purgeConfig.isEnabled()));
         environment.lifecycle().manage(new PollingTaskExecutor<>(
             "purge-task-executor",

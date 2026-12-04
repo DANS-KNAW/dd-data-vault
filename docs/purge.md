@@ -46,7 +46,8 @@ Stage 2: purge
 --------------
 
 Purging is disabled by default. Enable it in the configuration (`dataVault.purge.enabled: true`) and restart the service. (Disable it again when the
-purge is done.) Then start the purge:
+purge is done.) The setting only controls whether the service accepts new purge requests: purge jobs that were already requested are run, and
+finished, also when purging is disabled, for instance a job that was interrupted by a restart of the service. Then start the purge:
 
 ```bash
 data-vault -r <storageRoot> ocfl purge-object <object-id> \ 
@@ -67,6 +68,11 @@ imports are started; the purge job first waits for running imports to finish, an
 
 If the purge job fails halfway, for example because of an I/O error, the changes in the database are rolled back, but files already deleted from the
 layers stay deleted. Repeat the purge to complete it. A purge job that was interrupted by a restart of the service is resumed automatically.
+
+Until the purge has been completed, the top layer on disk does not match the database. At startup the service checks the top layer against the
+database (`initChecks.topLayerListingRecords`), but leaves out the items of objects whose latest purge job is unfinished or has failed: files and
+directories that are missing on disk under the object's root path, and a `changelog.txt` that is missing in the database. It logs a warning about
+them and starts, so that the purge can be resumed or repeated. Any other mismatch still stops the service.
 
 Do not close layers while a purge job runs: the job then fails, and the layer must be reopened before the purge is repeated.
 

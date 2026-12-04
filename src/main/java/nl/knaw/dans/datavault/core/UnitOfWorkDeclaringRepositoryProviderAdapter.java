@@ -81,6 +81,11 @@ public class UnitOfWorkDeclaringRepositoryProviderAdapter implements RepositoryP
     }
 
     @Override
+    public String getObjectRootPath(String objectId) {
+        return delegate.getObjectRootPath(objectId);
+    }
+
+    @Override
     @UnitOfWork
     public PurgeCheck purgeObject(String objectId, String reason, UUID jobId) throws IOException {
         return delegate.purgeObject(objectId, reason, jobId);

@@ -68,7 +68,7 @@ public class OcflApiResource implements OcflApi {
         if (check.problem() == Problem.LAYERS_NOT_OPEN) {
             return conflict(new PurgeConflictDto().message(check.describe(id)).layersNotOpen(check.layers()));
         }
-        var result = purgeJobDao.createUnlessUnfinished(id, purgeRequestDto.getReason());
+        var result = purgeJobDao.createUnlessUnfinished(id, ocflRepositoryProvider.getObjectRootPath(id), purgeRequestDto.getReason());
         if (!result.created()) {
             return conflict(unfinishedJobConflict(result.job()));
         }

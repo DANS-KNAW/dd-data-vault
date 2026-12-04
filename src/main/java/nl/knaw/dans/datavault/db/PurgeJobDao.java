@@ -44,7 +44,7 @@ public class PurgeJobDao extends AbstractDAO<PurgeJob> implements TaskSource<Pur
     }
 
     /**
-     * The result of {@link #createUnlessUnfinished(String, String)}.
+     * The result of {@link #createUnlessUnfinished(String, String, String)}.
      *
      * @param job     the new job, or the unfinished job that already existed
      * @param created whether the job was created
@@ -55,18 +55,20 @@ public class PurgeJobDao extends AbstractDAO<PurgeJob> implements TaskSource<Pur
     /**
      * Creates a purge job for the object, unless there is already an unfinished one.
      *
-     * @param objectId the id of the object to purge
-     * @param reason   why the object is purged
+     * @param objectId       the id of the object to purge
+     * @param objectRootPath the root path of the object, relative to the storage root
+     * @param reason         why the object is purged
      * @return the new job, or the existing unfinished job
      */
     @UnitOfWork
-    public synchronized CreateResult createUnlessUnfinished(String objectId, String reason) {
+    public synchronized CreateResult createUnlessUnfinished(String objectId, String objectRootPath, String reason) {
         var unfinished = queryUnfinishedByObjectId(objectId);
         if (unfinished.isPresent()) {
             return new CreateResult(unfinished.get(), false);
         }
         var job = new PurgeJob();
         job.setObjectId(objectId);
+        job.setObjectRootPath(objectRootPath);
         job.setReason(reason);
         job.setCreated(OffsetDateTime.now(ZoneOffset.UTC));
         return new CreateResult(persist(job), true);
@@ -139,6 +141,24 @@ public class PurgeJobDao extends AbstractDAO<PurgeJob> implements TaskSource<Pur
         job.setLayersToRearchive(PurgeJob.formatLayerIds(layersToRearchive));
         job.setEmptyLayers(PurgeJob.formatLayerIds(emptyLayers));
         return persist(job);
+    }
+
+    /**
+     * Returns the root paths of the objects whose latest purge job is unfinished or has failed. Such a purge may have deleted some of the object's
+     * files from storage while its changes to the database were rolled back; the job, or a new purge of the object, removes the rest.
+     *
+     * @return the root paths
+     */
+    @UnitOfWork
+    public List<String> findRootPathsOfIncompletePurges() {
+        return currentSession()
+            .createQuery("""
+                select distinct j.objectRootPath from PurgeJob j
+                where j.objectRootPath is not null
+                and (j.result is null or j.result = :failed)
+                and j.created = (select max(j2.created) from PurgeJob j2 where j2.objectId = j.objectId)""", String.class)
+            .setParameter("failed", Result.FAILED)
+            .getResultList();
     }
 
     /**

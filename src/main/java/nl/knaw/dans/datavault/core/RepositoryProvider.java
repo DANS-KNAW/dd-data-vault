@@ -78,6 +78,14 @@ public interface RepositoryProvider extends Managed {
     PurgeCheck checkPurge(String objectId);
 
     /**
+     * Returns the root path of the object, relative to the storage root, according to the storage layout. The object does not need to exist.
+     *
+     * @param objectId The identifier of the object
+     * @return the root path
+     */
+    String getObjectRootPath(String objectId);
+
+    /**
      * Purges the object: removes it from every layer, appends an entry to the changelog in the storage root and deletes its record from the
      * vault_object table (which also removes the block). Takes the object lock and repeats the checks of {@link #checkPurge(String)} first; if one
      * fails, nothing is changed. The caller must make sure that no import runs and no new top layer is created at the same time.
