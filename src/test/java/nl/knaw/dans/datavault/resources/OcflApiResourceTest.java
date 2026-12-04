@@ -37,7 +37,7 @@ public class OcflApiResourceTest {
     @BeforeEach
     public void setUp() {
         repositoryProvider = Mockito.mock(RepositoryProvider.class);
-        resource = new OcflApiResource(repositoryProvider);
+        resource = new OcflApiResource(repositoryProvider, null, false);
     }
 
     @Test

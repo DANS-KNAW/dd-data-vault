@@ -23,11 +23,13 @@ import nl.knaw.dans.datavault.api.OcflObjectDetailsDto;
 import nl.knaw.dans.datavault.api.OcflObjectVersionDto;
 import nl.knaw.dans.datavault.api.OcflVersionDetailsDto;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Delegates to a {@link RepositoryProvider} and wraps its methods in {@link UnitOfWork}s.
@@ -70,6 +72,18 @@ public class UnitOfWorkDeclaringRepositoryProviderAdapter implements RepositoryP
     @UnitOfWork
     public List<String> listObjectIds(Integer limit, Integer offset, Boolean blocked, Boolean ingested) {
         return delegate.listObjectIds(limit, offset, blocked, ingested);
+    }
+
+    @Override
+    @UnitOfWork
+    public PurgeCheck checkPurge(String objectId) {
+        return delegate.checkPurge(objectId);
+    }
+
+    @Override
+    @UnitOfWork
+    public PurgeCheck purgeObject(String objectId, String reason, UUID jobId) throws IOException {
+        return delegate.purgeObject(objectId, reason, jobId);
     }
 
     @Override

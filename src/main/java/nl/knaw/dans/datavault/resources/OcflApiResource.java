@@ -17,7 +17,15 @@ package nl.knaw.dans.datavault.resources;
 
 import io.dropwizard.hibernate.UnitOfWork;
 import lombok.AllArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import nl.knaw.dans.datavault.Conversions;
+import nl.knaw.dans.datavault.api.PurgeConflictDto;
+import nl.knaw.dans.datavault.api.PurgeRequestDto;
+import nl.knaw.dans.datavault.core.PurgeCheck.Problem;
+import nl.knaw.dans.datavault.core.PurgeJob;
 import nl.knaw.dans.datavault.core.RepositoryProvider;
+import nl.knaw.dans.datavault.db.PurgeJobDao;
+import org.mapstruct.factory.Mappers;
 
 import javax.validation.constraints.NotNull;
 import javax.ws.rs.NotFoundException;
@@ -25,10 +33,75 @@ import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.UUID;
 
 @AllArgsConstructor
+@Slf4j
 public class OcflApiResource implements OcflApi {
+    private final Conversions conversions = Mappers.getMapper(Conversions.class);
     private final RepositoryProvider ocflRepositoryProvider;
+    private final PurgeJobDao purgeJobDao;
+    private final boolean purgeEnabled;
+
+    /*
+     * Not a unit of work as a whole: the repository provider and the DAO declare their own. The checks are repeated by the purge job.
+     */
+    @Override
+    public Response ocflObjectsIdPurgePost(String id, PurgeRequestDto purgeRequestDto) {
+        if (!purgeEnabled) {
+            return textResponse(Response.Status.FORBIDDEN, "Purging objects is disabled in the configuration of the service");
+        }
+        if (purgeRequestDto == null || purgeRequestDto.getReason() == null || purgeRequestDto.getReason().isBlank()) {
+            return textResponse(Response.Status.BAD_REQUEST, "A reason is required");
+        }
+        var check = ocflRepositoryProvider.checkPurge(id);
+        if (check.problem() == Problem.NOT_FOUND) {
+            return textResponse(Response.Status.NOT_FOUND, check.describe(id));
+        }
+        if (check.problem() == Problem.NOT_BLOCKED) {
+            return conflict(new PurgeConflictDto().message(check.describe(id)));
+        }
+        var unfinished = purgeJobDao.findUnfinishedByObjectId(id);
+        if (unfinished.isPresent()) {
+            return conflict(unfinishedJobConflict(unfinished.get()));
+        }
+        if (check.problem() == Problem.LAYERS_NOT_OPEN) {
+            return conflict(new PurgeConflictDto().message(check.describe(id)).layersNotOpen(check.layers()));
+        }
+        var result = purgeJobDao.createUnlessUnfinished(id, purgeRequestDto.getReason());
+        if (!result.created()) {
+            return conflict(unfinishedJobConflict(result.job()));
+        }
+        log.info("Purge job {} created for object {} (layers {}); reason: {}", result.job().getId(), id, check.layers(), purgeRequestDto.getReason());
+        return Response.status(Response.Status.ACCEPTED).entity(conversions.convert(result.job())).build();
+    }
+
+    @Override
+    public Response ocflObjectsIdPurgeJobsGet(String id) {
+        return Response.ok(purgeJobDao.findByObjectId(id).stream().map(conversions::convert).toList()).build();
+    }
+
+    @Override
+    public Response ocflPurgeJobsJobIdGet(UUID jobId) {
+        return purgeJobDao.find(jobId)
+            .map(job -> Response.ok(conversions.convert(job)))
+            .orElseGet(() -> Response.status(Response.Status.NOT_FOUND))
+            .build();
+    }
+
+    private PurgeConflictDto unfinishedJobConflict(PurgeJob job) {
+        return new PurgeConflictDto()
+            .message("There is already an unfinished purge job for object " + job.getObjectId() + ": " + job.getId())
+            .unfinishedJob(conversions.convert(job));
+    }
+
+    private static Response conflict(PurgeConflictDto conflict) {
+        return Response.status(Response.Status.CONFLICT).entity(conflict).type(MediaType.APPLICATION_JSON_TYPE).build();
+    }
+
+    private static Response textResponse(Response.Status status, String message) {
+        return Response.status(status).entity(message).type(MediaType.TEXT_PLAIN_TYPE).build();
+    }
 
     @UnitOfWork
     @Override

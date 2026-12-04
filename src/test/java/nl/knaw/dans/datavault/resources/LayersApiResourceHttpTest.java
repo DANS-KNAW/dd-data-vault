@@ -20,6 +20,7 @@ import io.dropwizard.core.Configuration;
 import io.dropwizard.core.setup.Environment;
 import io.dropwizard.testing.ConfigOverride;
 import io.dropwizard.testing.junit5.DropwizardAppExtension;
+import nl.knaw.dans.datavault.core.ImportPurgeGate;
 import nl.knaw.dans.datavault.DdDataVaultApplication;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
 import nl.knaw.dans.datavault.core.MoratoriumException;
@@ -58,7 +59,7 @@ public class LayersApiResourceHttpTest {
         @Override
         public void run(Configuration configuration, Environment environment) {
             DdDataVaultApplication.configureObjectMapper(environment.getObjectMapper());
-            environment.jersey().register(new LayersApiResource(STORE, JOBS, REOPEN_JOBS));
+            environment.jersey().register(new LayersApiResource(STORE, JOBS, REOPEN_JOBS, new ImportPurgeGate()));
             environment.jersey().register(new MoratoriumExceptionMapper());
         }
     }

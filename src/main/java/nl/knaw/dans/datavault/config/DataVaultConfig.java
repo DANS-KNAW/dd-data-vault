@@ -39,4 +39,8 @@ public class DataVaultConfig {
     @NotNull
     @Valid
     private ItemstoreConfig itemstore;
+
+    @NotNull
+    @Valid
+    private PurgeConfig purge = new PurgeConfig();
 }

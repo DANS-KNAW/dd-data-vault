@@ -49,6 +49,7 @@ import nl.knaw.dans.layerstore.Item;
 import nl.knaw.dans.layerstore.ItemsMismatchException;
 import nl.knaw.dans.layerstore.LayerConsistencyChecker;
 import nl.knaw.dans.layerstore.LayerIdsMismatchException;
+import nl.knaw.dans.layerstore.LayerState;
 import nl.knaw.dans.layerstore.LayeredItemStore;
 import nl.knaw.dans.lib.ocflext.LayeredStorage;
 import org.apache.commons.io.FileUtils;
@@ -71,6 +72,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static java.nio.file.StandardCopyOption.COPY_ATTRIBUTES;
@@ -224,6 +226,40 @@ public class OcflRepositoryProvider implements RepositoryProvider, Managed {
             vaultObjectDao.save(object);
             return true;
         });
+    }
+
+    @Override
+    public PurgeCheck checkPurge(String objectId) {
+        if (ocflRepository == null) {
+            throw new IllegalStateException("OCFL repository is not yet started");
+        }
+        if (!ocflRepository.containsObject(objectId)) {
+            return PurgeCheck.notFound();
+        }
+        if (!isObjectBlocked(objectId).orElse(false)) {
+            return PurgeCheck.notBlocked();
+        }
+        var layers = layeredItemStore.findLayersWithRecordsUnder(ocflStorage.objectRootPath(objectId));
+        var notOpen = layers.stream()
+            .filter(layerId -> layeredItemStore.getStagedLayerState(layerId).orElse(LayerState.ARCHIVED) != LayerState.OPEN)
+            .toList();
+        return notOpen.isEmpty() ? PurgeCheck.ok(layers) : PurgeCheck.layersNotOpen(notOpen);
+    }
+
+    @Override
+    public PurgeCheck purgeObject(String objectId, String reason, UUID jobId) throws IOException {
+        vaultObjectDao.lockObject(objectId);
+        var check = checkPurge(objectId);
+        if (!check.isOk()) {
+            return check;
+        }
+        log.info("Purging object {} from layers {}", objectId, check.layers());
+        ocflRepository.purgeObject(objectId);
+        new StorageRootChangelog(layeredItemStore).appendPurge(Instant.now(), objectId, reason, jobId);
+        // Last change, so that an interrupted purge still finds the object blocked when it is resumed
+        vaultObjectDao.findByObjectId(objectId).ifPresent(vaultObjectDao::delete);
+        var topLayerId = layeredItemStore.getTopLayerId();
+        return PurgeCheck.ok(check.layers().stream().filter(layerId -> !layerId.equals(topLayerId)).toList());
     }
 
     @Override

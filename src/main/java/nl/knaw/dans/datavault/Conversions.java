@@ -20,9 +20,11 @@ import nl.knaw.dans.datavault.api.ConsistencyCheckResultDto;
 import nl.knaw.dans.datavault.api.ImportCommandDto;
 import nl.knaw.dans.datavault.api.ImportJobStatusDto;
 import nl.knaw.dans.datavault.api.LayerJobDto;
+import nl.knaw.dans.datavault.api.PurgeJobDto;
 import nl.knaw.dans.datavault.core.ConsistencyCheck;
 import nl.knaw.dans.datavault.core.ImportJob;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
+import nl.knaw.dans.datavault.core.PurgeJob;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
@@ -40,6 +42,10 @@ public interface Conversions {
     ConsistencyCheckResultDto convert(ConsistencyCheck check);
 
     LayerJobDto convert(LayerArchiveJob job);
+
+    @Mapping(target = "layersToRearchive", source = "layersToRearchiveList")
+    @Mapping(target = "emptyLayers", source = "emptyLayersList")
+    PurgeJobDto convert(PurgeJob job);
 
     // The following properties are ignored because they are either auto-generated or set by the application logic
     @Mapping(target = "id", ignore = true)

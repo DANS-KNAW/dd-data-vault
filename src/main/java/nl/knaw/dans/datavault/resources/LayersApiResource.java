@@ -20,6 +20,7 @@ import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import nl.knaw.dans.datavault.Conversions;
 import nl.knaw.dans.datavault.api.LayerStatusDto;
+import nl.knaw.dans.datavault.core.ImportPurgeGate;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
 import nl.knaw.dans.datavault.db.LayerArchiveJobDao;
 import nl.knaw.dans.layerstore.LayerState;
@@ -48,6 +49,7 @@ public class LayersApiResource implements LayersApi {
     private final LayeredItemStore layeredItemStore;
     private final LayerArchiveJobDao archiveJobDao;
     private final LayerArchiveJobDao reopenJobDao;
+    private final ImportPurgeGate importPurgeGate;
 
     /*
      * The @UnitOfWork annotation will do no good here, as the archiving process is off-loaded to a separate thread. The part that interacts with the database is the LayerConsistencyChecker which
@@ -187,11 +189,15 @@ public class LayersApiResource implements LayersApi {
         return result;
     }
 
+    /*
+     * Waits while an object is purged, so that no new top layer is created during the purge.
+     */
     @Override
     @UnitOfWork
     public Response layersPost() {
         try {
-            return Response.status(CREATED).entity(layerStatus(layeredItemStore.newTopLayer())).build();
+            var layerId = importPurgeGate.runWhileNotPurging(layeredItemStore::newTopLayer);
+            return Response.status(CREATED).entity(layerStatus(layerId)).build();
         }
         catch (IOException e) {
             return Response.status(INTERNAL_SERVER_ERROR).build();
