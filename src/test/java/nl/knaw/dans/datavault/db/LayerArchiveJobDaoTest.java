@@ -457,7 +457,7 @@ public class LayerArchiveJobDaoTest {
         assertThatThrownBy(() -> dao.register(4L, true))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("contains no items")
-            .hasMessageContaining("layer delete 4");
+            .hasMessageContaining("layer delete-empty 4");
         assertThat(dao.list()).isEmpty();
     }
 

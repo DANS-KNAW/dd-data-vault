@@ -162,7 +162,7 @@ public class LayerArchiveJobTaskTest {
         factory.create(dao.nextInputs().get(0)).run();
 
         assertThat(theJob().getStatus()).isEqualTo(Status.FAILED);
-        assertThat(theJob().getMessage()).contains("contains no items").contains("layer delete 1");
+        assertThat(theJob().getMessage()).contains("contains no items").contains("layer delete-empty 1");
         verify(checker, never()).check(anyLong());
         verify(store, never()).archiveLayerDirectly(anyLong(), anyBoolean());
     }

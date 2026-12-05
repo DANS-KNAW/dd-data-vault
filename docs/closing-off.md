@@ -59,7 +59,7 @@ The second command lists the top layer too; ignore it. For each other layer, loo
     data-vault -r <storageRoot> layer rearchive <layer-id>
     ```
 
-    If the rearchive is refused because the layer is empty, delete it with `layer delete <layer-id>` instead.
+    If the rearchive is refused because the layer is empty, delete it with `layer delete-empty <layer-id>` instead.
 
 * A `CLOSED` layer is waiting to be archived or its archive job has failed (`latestJob`). If the job has failed, find out why, then request the
   archiving again with `layer archive <layer-id>`, or with `layer rearchive <layer-id>` if the layer had been reopened (it already has an archive).

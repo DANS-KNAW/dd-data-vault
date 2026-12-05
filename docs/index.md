@@ -169,7 +169,7 @@ A reopen is requested with `POST /layers/{layerId}/reopen` of the [API](./to-api
 again while a reopen job is unfinished returns that job. The status of a layer (`GET /layers/{layerId}` or `data-vault layer status <ID>`) includes its latest job
 (`latestJob`) with the type, status, phase, the time of the recall request and, while the job waits for a recall, the time of the next check (`notBefore`).
 
-The layer status contains a `status` at two levels. The outer one is the state of the layer itself: `OPEN`, `CLOSED` or `ARCHIVED`. The one in `latestJob` is the state of
+The `state` of the layer status is the state of the layer itself: `OPEN`, `CLOSED` or `ARCHIVED`. The `status` in `latestJob` is the status of
 the job: `PENDING` (waiting for its next turn), `RUNNING` (being worked on by the service), `SUCCESS` or `FAILED`. The `phase` tells how far a reopen job of an ARCHIVED
 layer has come; it is absent for other jobs, and as long as the job has not reached the first phase. It is not changed when the job ends, so a finished job shows the last
 phase it reached. The combinations for a reopen job of an ARCHIVED layer are:
@@ -194,7 +194,7 @@ window.addEventListener('load', function() {
 ### Deleting empty layers
 
 A layer that contains no items anymore, i.e., only the root directory, for example because a [purge](purge.md) removed the only object in it, is deleted
-with `DELETE /layers/{layerId}` of the [API](./to-api.md) or with `data-vault layer delete <ID>`. The service deletes the archive of the layer, then its
+with `DELETE /layers/{layerId}` of the [API](./to-api.md) or with `data-vault layer delete-empty <ID>`. The service deletes the archive of the layer, then its
 staging directory and finally its records in the database. This cannot be undone. Only an OPEN or CLOSED layer that is not the top layer can be deleted:
 an ARCHIVED layer must be reopened first, so that the service can check that it is empty. The request is refused with `400` for the top layer, an
 ARCHIVED layer or a layer that contains items, and with `409` if the layer has an unfinished archive or reopen job. The jobs of a deleted layer are kept

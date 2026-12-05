@@ -154,7 +154,7 @@ public class LayerArchiveJobDao extends AbstractDAO<LayerArchiveJob> implements 
      * @return the message
      */
     public static String emptyLayerMessage(long layerId) {
-        return "Layer %d contains no items, so its archive would have no content; delete it instead (DELETE /layers/%d, or 'layer delete %d')"
+        return "Layer %d contains no items, so its archive would have no content; delete it instead (DELETE /layers/%d, or 'layer delete-empty %d')"
             .formatted(layerId, layerId, layerId);
     }
 

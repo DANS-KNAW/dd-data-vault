@@ -110,12 +110,12 @@ The archive job checks the layer before it overwrites the old archive, and keeps
 Delete each layer in `emptyLayers`, while it is still `OPEN` (or `CLOSED`):
 
 ```bash
-data-vault -r <storageRoot> layer delete <layer-id>
+data-vault -r <storageRoot> layer delete-empty <layer-id>
 ```
 
 This deletes the layer's archive, its staging directory and its records, and cannot be undone. Only a layer without items, other than the top layer,
 can be deleted, and not while it has an unfinished archive or reopen job. An empty layer cannot be archived or rearchived: its archive would contain
-nothing but [padding](index.md#dmftar-optional), so the request is refused with a message that points to `layer delete`. For the same reason, `layer new` is refused
+nothing but [padding](index.md#dmftar-optional), so the request is refused with a message that points to `layer delete-empty`. For the same reason, `layer new` is refused
 while the top layer is empty. If a deletion is interrupted, for example by a lost connection to the archive host, repeat it; if the service stopped
 before the deletion was complete, the service completes it at startup.
 

@@ -73,7 +73,7 @@ public class LayersApiResourceHttpTest {
             assertThat(response.getMediaType().isCompatible(MediaType.APPLICATION_JSON_TYPE)).isTrue();
             var json = APP.getObjectMapper().readTree(response.readEntity(String.class));
             assertThat(json.get("layerId").asLong()).isEqualTo(ID);
-            assertThat(json.get("status").asText()).isEqualTo("ARCHIVED");
+            assertThat(json.get("state").asText()).isEqualTo("ARCHIVED");
             assertThat(json.has("sizeInBytes")).isTrue();
             assertThat(json.get("sizeInBytes").isNull()).isTrue();
             assertThat(json.has("message")).isFalse();
@@ -91,7 +91,7 @@ public class LayersApiResourceHttpTest {
             assertThat(body).contains("failure \\\"quoted\\\"\\\\path\\nnext line");
             var json = APP.getObjectMapper().readTree(body);
             assertThat(json.get("layerId").asLong()).isEqualTo(ID);
-            assertThat(json.get("status").asText()).isEqualTo("CLOSED");
+            assertThat(json.get("state").asText()).isEqualTo("CLOSED");
             assertThat(json.get("sizeInBytes").asLong()).isEqualTo(123L);
             assertThat(json.get("message").asText()).isEqualTo(message);
         }
