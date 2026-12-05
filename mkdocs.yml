@@ -30,6 +30,7 @@ nav:
       - Context: context.md
       - Item store API: item-store-api.md
       - Purging objects: purge.md
+      - Closing off a storage root: closing-off.md
   - Development:
       - Overview: dev.md
       - Database for testing: test-db.md
@@ -39,6 +40,8 @@ nav:
 extra:
   object_version_properties_ext: https://dans-knaw.github.io/dans-ocfl-extensions/object-version-properties/object-version-properties/
   data_vault_cli_object_properties_url: https://dans-knaw.github.io/dd-data-vault-cli/description/#object-version-properties
+  data_vault_cli_url: https://dans-knaw.github.io/dd-data-vault-cli/
+  data_vault_storage_root_url: https://dans-knaw.github.io/dans-datastation-architecture/data-vault-storage-root/
   data_vault_cli_purge_url: https://dans-knaw.github.io/dd-data-vault-cli/description/#reopening-the-layers-of-an-object
   config_file_url: https://github.com/DANS-KNAW/dd-data-vault/blob/master/src/main/assembly/dist/cfg/config.yml
   dans_dev_scripts_url: https://github.com/DANS-KNAW/dans-dev-scripts
@@ -64,5 +67,6 @@ markdown_extensions:
   - def_list
   - footnotes
   - meta
+  - pymdownx.superfences
   - toc:
       permalink: True

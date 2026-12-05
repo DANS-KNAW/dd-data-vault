@@ -21,3 +21,8 @@ td, th {
     vertical-align: top;
 }
 
+
+/* Lists set line-height: 24px, which code blocks inside list items would inherit; use the same line height as code blocks outside lists */
+.rst-content pre {
+    line-height: normal;
+}

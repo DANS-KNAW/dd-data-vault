@@ -135,6 +135,11 @@ After processing a batch, the service will check if the maximum size of the laye
 and start the archiving process of the old layer. Since object import directories are processed in parallel, it is not possible to do a more fine-grained
 check for the maximum size of the layer.
 
+A new top layer can also be created on request, with `POST /layers` of the [API](./to-api.md) or with `data-vault layer new`. This is the only way to close and
+archive the top layer: closing, archiving or rearchiving the top layer itself is refused with `400`, because a storage root without an open top layer cannot be
+written to, and at the next start of the service another staged layer, for example a reopened older layer, would become the top layer. To archive everything,
+for example when the storage root is handed over to another organization, see [Closing off a storage root](closing-off.md).
+
 ### Layer archive jobs
 
 Every request to archive a layer (automatic or via the API) is recorded as a job in the `layer_archive_job` table, with status `PENDING`, `RUNNING`, `SUCCESS` or

@@ -6,7 +6,7 @@ tape) once they are full. Sometimes an object must nevertheless be removed compl
 deleted by law. This is called *purging* the object. A purge cannot be undone.
 
 An object may be spread over several layers, most of which are archived. A purge therefore takes three stages, each started explicitly by an
-operator with the [dd-data-vault-cli]({{ data_vault_cli_purge_url }}) and each safe to repeat:
+operator with the [dd-data-vault-cli]({{ data_vault_cli_purge_url }}){:target=_blank} and each safe to repeat:
 
 1. **Restage**: block the object and reopen every layer that contains it.
 2. **Purge**: delete the object from those layers, in a purge job.
@@ -120,7 +120,7 @@ while the top layer is empty. If a deletion is interrupted, for example by a los
 before the deletion was complete, the service completes it at startup.
 
 If the list of changed layers is not available, close and rearchive every `OPEN` layer other than the top layer
-(`layer list-ids --open`, `layer top`), and delete those for which the rearchive request is refused because they are empty. Do not close the top layer.
+(`layer list-ids --open`, `layer top`), and delete those for which the rearchive request is refused because they are empty. The top layer cannot be closed.
 
 Stage 3 is done when every layer in `layersToRearchive` is `ARCHIVED` and its latest job (`latestJob` in `layer status <layer-id>`) has succeeded, and
 `layer status` reports every layer in `emptyLayers` as not found. If purging was enabled only for this purge, disable it again and restart the service.

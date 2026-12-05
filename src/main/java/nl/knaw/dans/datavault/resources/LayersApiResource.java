@@ -58,6 +58,9 @@ public class LayersApiResource implements LayersApi {
     @Override
     public Response layersIdArchivePost(Long layerId) {
         try {
+            if (layerId.equals(layeredItemStore.getTopLayerId())) {
+                return topLayerCannotBeArchived(layerId);
+            }
             layeredItemStore.archiveLayer(layerId, false);
             return Response.status(ACCEPTED).build();
         }
@@ -136,6 +139,9 @@ public class LayersApiResource implements LayersApi {
     @Override
     public Response layersIdRearchivePost(Long layerId) {
         try {
+            if (layerId.equals(layeredItemStore.getTopLayerId())) {
+                return topLayerCannotBeArchived(layerId);
+            }
             layeredItemStore.archiveLayer(layerId, true);
             return Response.status(ACCEPTED).build();
         }
@@ -170,6 +176,14 @@ public class LayersApiResource implements LayersApi {
         catch (IllegalStateException e) {
             return textResponse(CONFLICT, e.getMessage());
         }
+    }
+
+    /*
+     * The top layer is archived only when a new top layer is created (layersPost); see LayeredItemStore.closeLayer.
+     */
+    private static Response topLayerCannotBeArchived(Long layerId) {
+        return textResponse(BAD_REQUEST,
+            "Layer " + layerId + " is the top layer, which cannot be archived; it is archived when a new top layer is created");
     }
 
     private static Response textResponse(Response.Status status, String message) {
