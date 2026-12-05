@@ -1,0 +1,28 @@
+/* Custom CSS for dd-data-vault */
+
+/* Ensure tables are limited to the width of the page and wrap text in cells */
+.wy-table-responsive table {
+    width: 100% !important;
+}
+
+.wy-table-responsive td, .wy-table-responsive th {
+    white-space: normal !important;
+    word-break: break-word !important;
+}
+
+table {
+    width: 100%;
+    table-layout: auto;
+}
+
+td, th {
+    word-wrap: break-word;
+    white-space: normal;
+    vertical-align: top;
+}
+
+
+/* Lists set line-height: 24px, which code blocks inside list items would inherit; use the same line height as code blocks outside lists */
+.rst-content pre {
+    line-height: normal;
+}
