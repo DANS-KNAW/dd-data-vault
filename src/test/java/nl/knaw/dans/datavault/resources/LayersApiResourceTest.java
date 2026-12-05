@@ -435,4 +435,30 @@ public class LayersApiResourceTest {
         assertThat(response.getEntity().toString()).contains("top layer contains no items");
         verify(store, never()).newTopLayer();
     }
+
+    @Test
+    public void archive_and_rearchive_of_the_top_layer_are_400() {
+        when(store.getTopLayerId()).thenReturn(ID);
+
+        var archive = resource.layersIdArchivePost(ID);
+        var rearchive = resource.layersIdRearchivePost(ID);
+
+        assertThat(archive.getStatus()).isEqualTo(400);
+        assertThat(archive.getEntity()).isEqualTo(
+            "Layer 42 is the top layer, which cannot be archived; it is archived when a new top layer is created");
+        assertThat(rearchive.getStatus()).isEqualTo(400);
+        assertThat(rearchive.getEntity()).isEqualTo(archive.getEntity());
+        verify(store, never()).archiveLayer(anyLong(), anyBoolean());
+    }
+
+    @Test
+    public void close_of_the_top_layer_is_400() throws Exception {
+        doThrow(new IllegalStateException("Layer 42 is the top layer, which cannot be closed; create a new top layer instead")).when(store)
+            .closeLayer(ID);
+
+        var response = resource.layersIdClosePost(ID);
+
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(response.getEntity()).isEqualTo("Layer 42 is the top layer, which cannot be closed; create a new top layer instead");
+    }
 }
