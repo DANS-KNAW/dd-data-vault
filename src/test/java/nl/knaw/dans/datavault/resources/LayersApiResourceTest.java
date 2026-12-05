@@ -235,7 +235,7 @@ public class LayersApiResourceTest {
         when(store.getLayerState(ID)).thenReturn(LayerState.ARCHIVED);
         var archived = mapper.readTree(mapper.writeValueAsString(resource.layersIdGet(ID).getEntity()));
         assertThat(archived.get("layerId").asLong()).isEqualTo(ID);
-        assertThat(archived.get("status").asText()).isEqualTo("ARCHIVED");
+        assertThat(archived.get("state").asText()).isEqualTo("ARCHIVED");
         assertThat(archived.has("sizeInBytes")).isTrue();
         assertThat(archived.get("sizeInBytes").isNull()).isTrue();
         assertThat(archived.has("message")).isFalse();
@@ -258,7 +258,7 @@ public class LayersApiResourceTest {
         assertThat(response.getEntity()).isInstanceOf(LayerStatusDto.class);
         var dto = (LayerStatusDto) response.getEntity();
         assertThat(dto.getLayerId()).isEqualTo(ID);
-        assertThat(dto.getStatus().name()).isEqualTo(state);
+        assertThat(dto.getState().name()).isEqualTo(state);
         assertThat(dto.getSizeInBytes()).isEqualTo(size);
         assertThat(dto.getMessage()).isEqualTo(message);
     }
@@ -367,7 +367,7 @@ public class LayersApiResourceTest {
         when(store.getTopLayerId()).thenReturn(ID + 1);
         when(jobs.findUnfinished(ID)).thenReturn(Optional.empty());
 
-        var response = resource.layersIdDelete(ID);
+        var response = resource.layersIdDeleteEmpty(ID);
 
         assertThat(response.getStatus()).isEqualTo(204);
         verify(store).deleteLayer(ID);
@@ -377,7 +377,7 @@ public class LayersApiResourceTest {
     public void delete_should_refuse_the_top_layer_with_400() throws Exception {
         when(store.getTopLayerId()).thenReturn(ID);
 
-        var response = resource.layersIdDelete(ID);
+        var response = resource.layersIdDeleteEmpty(ID);
 
         assertThat(response.getStatus()).isEqualTo(400);
         assertThat(response.getEntity().toString()).contains("top layer");
@@ -389,7 +389,7 @@ public class LayersApiResourceTest {
         when(store.getTopLayerId()).thenReturn(ID + 1);
         when(jobs.findUnfinished(ID)).thenReturn(Optional.of(job(LayerArchiveJob.Status.PENDING, null)));
 
-        var response = resource.layersIdDelete(ID);
+        var response = resource.layersIdDeleteEmpty(ID);
 
         assertThat(response.getStatus()).isEqualTo(409);
         assertThat(response.getEntity().toString()).contains("unfinished");
@@ -403,8 +403,8 @@ public class LayersApiResourceTest {
         doThrow(new IllegalStateException("Layer 42 is not empty")).when(store).deleteLayer(ID);
         doThrow(new IllegalArgumentException("No layer found with id 43")).when(store).deleteLayer(ID + 2);
 
-        var notEmpty = resource.layersIdDelete(ID);
-        var unknown = resource.layersIdDelete(ID + 2);
+        var notEmpty = resource.layersIdDeleteEmpty(ID);
+        var unknown = resource.layersIdDeleteEmpty(ID + 2);
 
         assertThat(notEmpty.getStatus()).isEqualTo(400);
         assertThat(notEmpty.getEntity()).isEqualTo("Layer 42 is not empty");
@@ -419,9 +419,9 @@ public class LayersApiResourceTest {
         var rearchive = resource.layersIdRearchivePost(ID);
 
         assertThat(archive.getStatus()).isEqualTo(409);
-        assertThat(archive.getEntity().toString()).contains("layer delete 42");
+        assertThat(archive.getEntity().toString()).contains("layer delete-empty 42");
         assertThat(rearchive.getStatus()).isEqualTo(409);
-        assertThat(rearchive.getEntity().toString()).contains("layer delete 42");
+        assertThat(rearchive.getEntity().toString()).contains("layer delete-empty 42");
     }
 
     @Test

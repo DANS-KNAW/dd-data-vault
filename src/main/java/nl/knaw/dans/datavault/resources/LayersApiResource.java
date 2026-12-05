@@ -95,7 +95,7 @@ public class LayersApiResource implements LayersApi {
      */
     @Override
     @UnitOfWork
-    public Response layersIdDelete(Long layerId) {
+    public Response layersIdDeleteEmpty(Long layerId) {
         try {
             if (layerId.equals(layeredItemStore.getTopLayerId())) {
                 return textResponse(BAD_REQUEST, "Layer " + layerId + " is the top layer, which cannot be deleted");
@@ -289,7 +289,7 @@ public class LayersApiResource implements LayersApi {
             }
         }
         var result = new LayerStatusDto().layerId(layerId)
-            .status(LayerStatusDto.StatusEnum.valueOf(state.name())).sizeInBytes(size);
+            .state(LayerStatusDto.StateEnum.valueOf(state.name())).sizeInBytes(size);
         var latestJob = archiveJobDao.findLatestByLayer(layerId);
         latestJob.ifPresent(job -> result.latestJob(conversions.convert(job)));
         if (state != LayerState.ARCHIVED) {
