@@ -20,6 +20,7 @@ import nl.knaw.dans.datavault.config.ExportConfig;
 import nl.knaw.dans.datavault.core.ExportJob.Phase;
 import nl.knaw.dans.datavault.core.ExportJob.State;
 import nl.knaw.dans.datavault.db.ExportJobDao;
+import nl.knaw.dans.layerstore.ExtractionListener;
 import nl.knaw.dans.layerstore.LayeredItemStore;
 import nl.knaw.dans.layerstore.PathList;
 
@@ -257,8 +258,7 @@ public class ExportJobTask implements Runnable {
                     Thread.sleep(config.getRecallCheckInterval().toMilliseconds());
                     continue;
                 }
-                dao.setLayerState(jobId, layerId, ExportJobLayer.State.EXTRACTING, null);
-                layeredItemStore.extractFiles(layerId, pathList, job.getStorageRootPath(), job.getTransferDirPath());
+                layeredItemStore.extractFiles(layerId, pathList, job.getStorageRootPath(), job.getTransferDirPath(), new LayerStateUpdater(layerId));
                 dao.setLayerState(jobId, layerId, ExportJobLayer.State.DONE, null);
                 return layerId;
             }
@@ -277,6 +277,27 @@ public class ExportJobTask implements Runnable {
                 dao.setLayerState(jobId, layerId, ExportJobLayer.State.FAILED, describe(e));
                 throw new IllegalStateException("Layer %d failed: %s".formatted(layerId, describe(e)), e);
             }
+        }
+    }
+
+    /*
+     * Shows in the state of the layer which step its extraction has reached.
+     */
+    private class LayerStateUpdater implements ExtractionListener {
+        private final long layerId;
+
+        LayerStateUpdater(long layerId) {
+            this.layerId = layerId;
+        }
+
+        @Override
+        public void downloading() {
+            dao.setLayerState(jobId, layerId, ExportJobLayer.State.DOWNLOADING, null);
+        }
+
+        @Override
+        public void extracting() {
+            dao.setLayerState(jobId, layerId, ExportJobLayer.State.EXTRACTING, null);
         }
     }
 

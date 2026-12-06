@@ -17,6 +17,7 @@ package nl.knaw.dans.datavault.core;
 
 import lombok.extern.slf4j.Slf4j;
 import nl.knaw.dans.datavault.config.DmfTarArchiveProviderFactory;
+import nl.knaw.dans.layerstore.ExtractionListener;
 import nl.knaw.dans.layerstore.Archive;
 import nl.knaw.dans.layerstore.Item;
 import nl.knaw.dans.layerstore.PathList;
@@ -240,7 +241,7 @@ public class RsyncedDmfTarArchive implements Archive {
      * extracts the files with dmftar into <code>targetDir</code> and deletes the download, also if extracting fails or is interrupted. The archive
      * must have been recalled (see {@link #isRecalled()}). Unlike {@link #unarchiveTo(Path)}, this does not take one of the slots for unarchiving:
      * the caller limits the number of parallel extractions. A verification of the download is not needed: dmftar checks the checksums of all volumes
-     * when it extracts.
+     * when it extracts. The listener is told when the download starts and when the extraction starts.
      *
      * @throws MoratoriumException      if a moratorium is (or becomes) in effect
      * @throws CommandFailedException   if the download keeps failing
@@ -249,7 +250,7 @@ public class RsyncedDmfTarArchive implements Archive {
      * @throws IllegalArgumentException if a listed path is absolute or contains a <code>..</code> segment
      */
     @Override
-    public void extractFiles(Path pathList, Path targetDir, Path workDir) throws IOException, InterruptedException {
+    public void extractFiles(Path pathList, Path targetDir, Path workDir, ExtractionListener listener) throws IOException, InterruptedException {
         moratoriumManager.failIfUnderMoratorium();
         var localDir = workDir.toAbsolutePath();
         var download = localDir.resolve(name);
@@ -258,8 +259,10 @@ public class RsyncedDmfTarArchive implements Archive {
         downloadPlaceholders.put("localDir", localDir.toString());
         try {
             writeMemberList(pathList, memberList);
+            listener.downloading();
             commandRunner.runWithRetry(config.getRsyncDownload(), downloadPlaceholders, "Downloading " + name + " to extract files", null);
             log.info("Extracting files listed in {} from {}", pathList, download);
+            listener.extracting();
             localDmfTarRunner.extractFiles(download, memberList, targetDir);
         }
         catch (CommandInterruptedException e) {

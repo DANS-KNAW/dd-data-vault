@@ -20,6 +20,7 @@ import nl.knaw.dans.datavault.config.ExportConfig;
 import nl.knaw.dans.datavault.core.ExportJob.Phase;
 import nl.knaw.dans.datavault.core.ExportJob.State;
 import nl.knaw.dans.datavault.db.ExportJobDao;
+import nl.knaw.dans.layerstore.ExtractionListener;
 import nl.knaw.dans.layerstore.LayeredItemStore;
 import nl.knaw.dans.layerstore.PathList;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +47,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -117,11 +119,29 @@ public class ExportJobTaskTest extends AbstractTestFixture {
         run();
 
         verify(selector, never()).select(anyLong(), any(), any(), any());
-        verify(store, never()).extractFiles(eq(LAYER_1), any(), any(), any());
-        verify(store).extractFiles(LAYER_2, ExportSelector.pathList(job.getWorkDirPath(), LAYER_2), job.getStorageRootPath(),
-            job.getTransferDirPath());
+        verify(store, never()).extractFiles(eq(LAYER_1), any(), any(), any(), any());
+        verify(store).extractFiles(eq(LAYER_2), eq(ExportSelector.pathList(job.getWorkDirPath(), LAYER_2)), eq(job.getStorageRootPath()),
+            eq(job.getTransferDirPath()), any());
         verify(dao).setLayerState(job.getId(), LAYER_2, ExportJobLayer.State.DONE, null);
         verify(dao).finish(eq(job.getId()), eq(State.DONE), argThat(message -> message.contains("Exported 2 files of 1 objects; 0 warnings")));
+    }
+
+    @Test
+    public void the_layer_state_should_show_the_step_that_the_extraction_has_reached() throws Exception {
+        selected(layer(LAYER_1, ExportJobLayer.State.PENDING, null));
+        doAnswer(invocation -> {
+            ExtractionListener listener = invocation.getArgument(4);
+            listener.downloading();
+            listener.extracting();
+            return null;
+        }).when(store).extractFiles(eq(LAYER_1), any(), any(), any(), any());
+
+        run();
+
+        var inOrder = inOrder(dao);
+        inOrder.verify(dao).setLayerState(job.getId(), LAYER_1, ExportJobLayer.State.DOWNLOADING, null);
+        inOrder.verify(dao).setLayerState(job.getId(), LAYER_1, ExportJobLayer.State.EXTRACTING, null);
+        inOrder.verify(dao).setLayerState(job.getId(), LAYER_1, ExportJobLayer.State.DONE, null);
     }
 
     @Test
@@ -139,7 +159,7 @@ public class ExportJobTaskTest extends AbstractTestFixture {
         verify(store, times(1)).requestLayerRecall(LAYER_1);
         verify(dao).layerRecallRequested(job.getId(), LAYER_1, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC));
         verify(dao, atLeastOnce()).setLayerState(job.getId(), LAYER_1, ExportJobLayer.State.RECALLING, "Waiting for the recall of the archive");
-        verify(store).extractFiles(eq(LAYER_1), any(), any(), any());
+        verify(store).extractFiles(eq(LAYER_1), any(), any(), any(), any());
         verify(dao).finish(eq(job.getId()), eq(State.DONE), anyString());
     }
 
@@ -153,7 +173,7 @@ public class ExportJobTaskTest extends AbstractTestFixture {
         run();
 
         verify(store, never()).requestLayerRecall(anyLong());
-        verify(store, never()).extractFiles(anyLong(), any(), any(), any());
+        verify(store, never()).extractFiles(anyLong(), any(), any(), any(), any());
         verify(dao).setLayerState(eq(job.getId()), eq(LAYER_1), eq(ExportJobLayer.State.FAILED),
             argThat(message -> message.contains("did not complete within")));
         verify(dao).finish(eq(job.getId()), eq(State.FAILED), argThat(message -> message.contains("Layer " + LAYER_1 + " failed")));
@@ -162,13 +182,13 @@ public class ExportJobTaskTest extends AbstractTestFixture {
     @Test
     public void a_layer_should_be_postponed_under_a_moratorium() throws Exception {
         selected(layer(LAYER_1, ExportJobLayer.State.PENDING, null));
-        doThrow(new MoratoriumException(NOW.plusSeconds(60))).doNothing().when(store).extractFiles(eq(LAYER_1), any(), any(), any());
+        doThrow(new MoratoriumException(NOW.plusSeconds(60))).doNothing().when(store).extractFiles(eq(LAYER_1), any(), any(), any(), any());
 
         run();
 
         verify(dao).setLayerState(eq(job.getId()), eq(LAYER_1), eq(ExportJobLayer.State.PENDING),
             argThat(message -> message.startsWith("Postponed")));
-        verify(store, times(2)).extractFiles(eq(LAYER_1), any(), any(), any());
+        verify(store, times(2)).extractFiles(eq(LAYER_1), any(), any(), any(), any());
         verify(dao).finish(eq(job.getId()), eq(State.DONE), anyString());
     }
 
@@ -186,7 +206,7 @@ public class ExportJobTaskTest extends AbstractTestFixture {
                 throw e;
             }
             return null;
-        }).when(store).extractFiles(eq(LAYER_1), any(), any(), any());
+        }).when(store).extractFiles(eq(LAYER_1), any(), any(), any(), any());
         var start = System.nanoTime();
 
         run();

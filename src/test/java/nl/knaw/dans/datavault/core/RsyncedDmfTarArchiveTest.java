@@ -19,6 +19,7 @@ import io.dropwizard.util.DataSize;
 import io.dropwizard.util.Duration;
 import nl.knaw.dans.datavault.config.DmfTarArchiveProviderFactory;
 import nl.knaw.dans.datavault.config.ExternalCommandConfig;
+import nl.knaw.dans.layerstore.ExtractionListener;
 import nl.knaw.dans.layerstore.Archive;
 import nl.knaw.dans.layerstore.PathList;
 import org.apache.commons.io.FileUtils;
@@ -32,6 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
@@ -632,7 +634,23 @@ public class RsyncedDmfTarArchiveTest {
         var target = archiveWithFiles();
         var workDir = Files.createDirectories(testDir.resolve("export-transfer"));
 
-        createArchive().extractFiles(writePathList("obj/inventory.json", "obj/v1/content/file with space.txt"), target, workDir);
+        var steps = new ArrayList<String>();
+        var listener = new ExtractionListener() {
+
+            @Override
+            public void downloading() {
+                steps.add("downloading, downloaded: " + Files.exists(workDir.resolve(NAME)));
+            }
+
+            @Override
+            public void extracting() {
+                steps.add("extracting, downloaded: " + Files.exists(workDir.resolve(NAME)));
+            }
+        };
+
+        createArchive().extractFiles(writePathList("obj/inventory.json", "obj/v1/content/file with space.txt"), target, workDir, listener);
+
+        assertThat(steps).containsExactly("downloading, downloaded: false", "extracting, downloaded: true");
 
         assertThat(target.resolve("obj/inventory.json")).hasContent("inventory");
         assertThat(target.resolve("obj/v1/content/file with space.txt")).hasContent("content");
@@ -650,7 +668,8 @@ public class RsyncedDmfTarArchiveTest {
         var target = archiveWithFiles();
         var workDir = Files.createDirectories(testDir.resolve("export-transfer"));
 
-        assertThatThrownBy(() -> createArchive().extractFiles(writePathList("obj/inventory.json", "obj/missing.txt"), target, workDir))
+        assertThatThrownBy(
+            () -> createArchive().extractFiles(writePathList("obj/inventory.json", "obj/missing.txt"), target, workDir, ExtractionListener.NONE))
             .isInstanceOf(IOException.class)
             .hasMessageContaining("exited with code 255")
             .hasMessageContaining("./obj/missing.txt: Not found in archive");
@@ -662,9 +681,9 @@ public class RsyncedDmfTarArchiveTest {
         var target = archiveWithFiles();
         var workDir = Files.createDirectories(testDir.resolve("export-transfer"));
 
-        assertThatThrownBy(() -> createArchive().extractFiles(writePathList("obj/../../outside"), target, workDir))
+        assertThatThrownBy(() -> createArchive().extractFiles(writePathList("obj/../../outside"), target, workDir, ExtractionListener.NONE))
             .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> createArchive().extractFiles(writePathList("/etc/passwd"), target, workDir))
+        assertThatThrownBy(() -> createArchive().extractFiles(writePathList("/etc/passwd"), target, workDir, ExtractionListener.NONE))
             .isInstanceOf(IllegalArgumentException.class);
         assertThat(workDir).isEmptyDirectory();
     }
@@ -675,7 +694,7 @@ public class RsyncedDmfTarArchiveTest {
         var workDir = Files.createDirectories(testDir.resolve("export-transfer"));
         Files.writeString(binDir.resolve("rsync.sleep"), "");
 
-        assertInterruptible(() -> createArchive().extractFiles(writePathList("obj/inventory.json"), target, workDir));
+        assertInterruptible(() -> createArchive().extractFiles(writePathList("obj/inventory.json"), target, workDir, ExtractionListener.NONE));
         assertThat(workDir).isEmptyDirectory();
     }
 
@@ -685,7 +704,7 @@ public class RsyncedDmfTarArchiveTest {
         var workDir = Files.createDirectories(testDir.resolve("export-transfer"));
         Files.writeString(binDir.resolve("extract.sleep"), "");
 
-        assertInterruptible(() -> createArchive().extractFiles(writePathList("obj/inventory.json"), target, workDir));
+        assertInterruptible(() -> createArchive().extractFiles(writePathList("obj/inventory.json"), target, workDir, ExtractionListener.NONE));
         assertThat(workDir).isEmptyDirectory();
         ExternalCommandRunnerTest.assertNotAlive(binDir.resolve("extract.child"));
     }
@@ -718,7 +737,7 @@ public class RsyncedDmfTarArchiveTest {
         var target = archiveWithFiles();
         moratoriumManager.checkOutput("Connection refused");
 
-        assertThatThrownBy(() -> createArchive().extractFiles(writePathList("obj/inventory.json"), target, testDir))
+        assertThatThrownBy(() -> createArchive().extractFiles(writePathList("obj/inventory.json"), target, testDir, ExtractionListener.NONE))
             .isInstanceOf(MoratoriumException.class);
     }
 }
