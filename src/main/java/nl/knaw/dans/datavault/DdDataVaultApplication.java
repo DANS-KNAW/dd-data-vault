@@ -30,6 +30,9 @@ import nl.knaw.dans.datavault.api.LayerStatusDto;
 import nl.knaw.dans.datavault.config.DdDataVaultConfig;
 import nl.knaw.dans.datavault.core.ConsistencyCheckTaskFactory;
 import nl.knaw.dans.datavault.core.DbBackedLayerArchiver;
+import nl.knaw.dans.datavault.core.ExportJobTaskFactory;
+import nl.knaw.dans.datavault.core.ExportReopenLock;
+import nl.knaw.dans.datavault.core.ExportSelector;
 import nl.knaw.dans.datavault.core.ImportJob;
 import nl.knaw.dans.datavault.core.ImportJobTaskFactory;
 import nl.knaw.dans.datavault.core.ImportPurgeGate;
@@ -46,6 +49,7 @@ import nl.knaw.dans.datavault.core.UnitOfWorkDeclaringItemStore;
 import nl.knaw.dans.datavault.core.UnitOfWorkDeclaringLayerConsistencyChecker;
 import nl.knaw.dans.datavault.core.UnitOfWorkDeclaringRepositoryProviderAdapter;
 import nl.knaw.dans.datavault.db.ConsistencyCheckDao;
+import nl.knaw.dans.datavault.db.ExportJobDao;
 import nl.knaw.dans.datavault.db.ImportJobDao;
 import nl.knaw.dans.datavault.db.LayerArchiveJobDao;
 import nl.knaw.dans.datavault.db.PurgeJobDao;
@@ -53,6 +57,7 @@ import nl.knaw.dans.datavault.db.VaultObjectDao;
 import nl.knaw.dans.datavault.db.VaultObjectSchemaMigration;
 import nl.knaw.dans.datavault.resources.ConsistencyChecksApiResource;
 import nl.knaw.dans.datavault.resources.DefaultApiResource;
+import nl.knaw.dans.datavault.resources.ExportJobsHandler;
 import nl.knaw.dans.datavault.resources.ImportsApiResource;
 import nl.knaw.dans.datavault.resources.ItemstoreApiResource;
 import nl.knaw.dans.datavault.resources.LayersApiResource;
@@ -60,6 +65,7 @@ import nl.knaw.dans.datavault.resources.MoratoriumExceptionMapper;
 import nl.knaw.dans.datavault.resources.ObjectVersionPropertiesApiResource;
 import nl.knaw.dans.datavault.resources.ObjectsApiResource;
 import nl.knaw.dans.datavault.resources.OcflApiResource;
+import nl.knaw.dans.layerstore.DatabaseBackedContentManager;
 import nl.knaw.dans.layerstore.ItemRecord;
 import nl.knaw.dans.layerstore.ItemStore;
 import nl.knaw.dans.layerstore.LayerConsistencyChecker;
@@ -105,6 +111,7 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
         var archiveProvider = layerStoreConfig.getArchiveProvider().build();
         var archiveJobDao = uowFactory.create(LayerArchiveJobDao.class, new Class<?>[] { SessionFactory.class, int.class },
             new Object[] { hibernateBundle.getSessionFactory(), layerStoreConfig.getLayerArchiver().getMaxParallelArchiveJobs() });
+        var databaseBackedContentManager = new StoreInventoryDbBackedContentManager();
         LayeredItemStore layeredItemStore;
         try {
             layeredItemStore = new LayeredItemStore.Builder()
@@ -113,7 +120,7 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
                 .archiveProvider(archiveProvider)
                 .layerConsistencyCheckerProxy(checker -> createUnitOfWorkAwareProxy(uowFactory, checker))
                 .layerArchiver(new DbBackedLayerArchiver(archiveJobDao))
-                .databaseBackedContentManager(new StoreInventoryDbBackedContentManager())
+                .databaseBackedContentManager(databaseBackedContentManager)
                 .validateArchiveRoot(configuration.getDataVault().getLayerStore().getInitChecks().isArchiveRoot())
                 .build();
         }
@@ -172,13 +179,31 @@ public class DdDataVaultApplication extends Application<DdDataVaultConfig> {
             configuration.getDataVault().getIngest().getOutbox()
         ));
         var importPurgeGate = new ImportPurgeGate();
-        environment.jersey().register(new LayersApiResource(layeredItemStore, archiveJobDao, reopenJobDao, importPurgeGate));
+        var exportConfig = configuration.getDataVault().getExport();
+        if (exportConfig.isEnabled() && !exportConfig.isAvailable()) {
+            log.warn("Exporting is enabled, but no export directory is configured (dataVault.export.root); export requests will be refused");
+        }
+        var exportJobDao = uowFactory.create(ExportJobDao.class, SessionFactory.class, hibernateBundle.getSessionFactory());
+        var exportSelector = uowFactory.create(ExportSelector.class,
+            new Class<?>[] { LayeredItemStore.class, DatabaseBackedContentManager.class, SessionFactory.class },
+            new Object[] { layeredItemStore, databaseBackedContentManager, hibernateBundle.getSessionFactory() });
+        var exportReopenLock = new ExportReopenLock();
+        environment.jersey().register(
+            new LayersApiResource(layeredItemStore, archiveJobDao, reopenJobDao, importPurgeGate, exportJobDao, exportReopenLock));
         environment.jersey().register(new MoratoriumExceptionMapper());
         environment.jersey().register(
             new ItemstoreApiResource(createUnitOfWorkAwareProxy(uowFactory, layeredItemStore), configuration.getDataVault().getItemstore()));
         environment.jersey().register(new ObjectsApiResource(ocflRepositoryProvider));
         var purgeConfig = configuration.getDataVault().getPurge();
-        environment.jersey().register(new OcflApiResource(ocflRepositoryProvider, purgeJobDao, purgeConfig.isEnabled()));
+        environment.jersey().register(new OcflApiResource(ocflRepositoryProvider, purgeJobDao, purgeConfig.isEnabled(),
+            new ExportJobsHandler(exportConfig, exportJobDao, exportSelector, layeredItemStore, ocflRepositoryProvider, exportReopenLock)));
+        // One export job at a time, run in the thread of the executor; a job that was running or being cancelled when the service stopped is resumed
+        environment.lifecycle().manage(new PollingTaskExecutor<>(
+            "export-task-executor",
+            environment.lifecycle().scheduledExecutorService("export-executor").build(),
+            exportConfig.getPollingInterval().toJavaDuration(),
+            exportJobDao,
+            new ExportJobTaskFactory(exportJobDao, exportSelector, layeredItemStore, exportConfig)));
         environment.lifecycle().manage(new PollingTaskExecutor<>(
             "purge-task-executor",
             environment.lifecycle().scheduledExecutorService("purge-executor").build(),

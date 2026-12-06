@@ -19,6 +19,7 @@ import io.dropwizard.hibernate.UnitOfWork;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import nl.knaw.dans.datavault.Conversions;
+import nl.knaw.dans.datavault.api.ExportRequestDto;
 import nl.knaw.dans.datavault.api.PurgeConflictDto;
 import nl.knaw.dans.datavault.api.PurgeRequestDto;
 import nl.knaw.dans.datavault.core.PurgeCheck.Problem;
@@ -31,6 +32,8 @@ import javax.validation.constraints.NotNull;
 import javax.ws.rs.NotFoundException;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
@@ -42,6 +45,42 @@ public class OcflApiResource implements OcflApi {
     private final RepositoryProvider ocflRepositoryProvider;
     private final PurgeJobDao purgeJobDao;
     private final boolean purgeEnabled;
+    private final ExportJobsHandler exportJobsHandler;
+
+    @Override
+    public Response ocflExportJobsPost(ExportRequestDto exportRequestDto) {
+        try {
+            return exportJobsHandler.create(exportRequestDto);
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Override
+    public Response ocflExportJobsGet() {
+        return exportJobsHandler.list();
+    }
+
+    @Override
+    public Response ocflExportJobsJobIdGet(UUID jobId) {
+        return exportJobsHandler.get(jobId);
+    }
+
+    @Override
+    public Response ocflExportJobsJobIdCancelPost(UUID jobId) {
+        return exportJobsHandler.cancel(jobId);
+    }
+
+    @Override
+    public Response ocflExportJobsJobIdDelete(UUID jobId) {
+        try {
+            return exportJobsHandler.delete(jobId);
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     /*
      * Not a unit of work as a whole: the repository provider and the DAO declare their own. The checks are repeated by the purge job.

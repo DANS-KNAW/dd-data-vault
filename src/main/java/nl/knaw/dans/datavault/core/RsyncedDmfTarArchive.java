@@ -19,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import nl.knaw.dans.datavault.config.DmfTarArchiveProviderFactory;
 import nl.knaw.dans.layerstore.Archive;
 import nl.knaw.dans.layerstore.Item;
+import nl.knaw.dans.layerstore.PathList;
 import nl.knaw.dans.layerstore.ReservedEntries;
 import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.io.FileUtils;
@@ -37,6 +38,7 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -233,6 +235,64 @@ public class RsyncedDmfTarArchive implements Archive {
     }
 
     /**
+     * Extracts the listed files: downloads the dmftar into <code>workDir</code> with the configured <code>rsyncDownload</code> command (with
+     * <code>${localDir}</code> set to <code>workDir</code>, so that the local transfer root, which the archiving of layers uses, is not touched),
+     * extracts the files with dmftar into <code>targetDir</code> and deletes the download, also if extracting fails or is interrupted. The archive
+     * must have been recalled (see {@link #isRecalled()}). Unlike {@link #unarchiveTo(Path)}, this does not take one of the slots for unarchiving:
+     * the caller limits the number of parallel extractions. A verification of the download is not needed: dmftar checks the checksums of all volumes
+     * when it extracts.
+     *
+     * @throws MoratoriumException      if a moratorium is (or becomes) in effect
+     * @throws CommandFailedException   if the download keeps failing
+     * @throws IOException              if dmftar fails, e.g. because a listed file is not in the archive
+     * @throws InterruptedException     if the thread is interrupted; a running download or extraction is then stopped
+     * @throws IllegalArgumentException if a listed path is absolute or contains a <code>..</code> segment
+     */
+    @Override
+    public void extractFiles(Path pathList, Path targetDir, Path workDir) throws IOException, InterruptedException {
+        moratoriumManager.failIfUnderMoratorium();
+        var localDir = workDir.toAbsolutePath();
+        var download = localDir.resolve(name);
+        var memberList = localDir.resolve(name + ".members");
+        var downloadPlaceholders = new HashMap<>(placeholders);
+        downloadPlaceholders.put("localDir", localDir.toString());
+        try {
+            writeMemberList(pathList, memberList);
+            commandRunner.runWithRetry(config.getRsyncDownload(), downloadPlaceholders, "Downloading " + name + " to extract files", null);
+            log.info("Extracting files listed in {} from {}", pathList, download);
+            localDmfTarRunner.extractFiles(download, memberList, targetDir);
+        }
+        catch (CommandInterruptedException e) {
+            // The exception set the interrupted status again; an InterruptedException is thrown instead
+            Thread.interrupted();
+            var interrupted = new InterruptedException("Interrupted while downloading " + name);
+            interrupted.initCause(e);
+            throw interrupted;
+        }
+        finally {
+            Files.deleteIfExists(memberList);
+            deleteDmfTarDirectory(download);
+        }
+    }
+
+    /*
+     * dmftar's member names start with ./ because the vault archives a layer with . as root.
+     */
+    private static void writeMemberList(Path pathList, Path memberList) throws IOException {
+        try (var paths = PathList.read(pathList); var writer = Files.newBufferedWriter(memberList, StandardCharsets.UTF_8)) {
+            for (var path : (Iterable<String>) paths::iterator) {
+                if (path.startsWith("/") || List.of(path.split("/")).contains("..")) {
+                    throw new IllegalArgumentException("Path is absolute or points outside the archive: '" + path + "'");
+                }
+                PathList.append(writer, "./" + path);
+            }
+        }
+        catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
+    /**
      * Starts the recall of the dmftar from tape on the DMF host. The recall command is expected to return as soon as the recall has been requested,
      * without waiting for it to complete; use {@link #isRecalled()} to find out when it has. Requesting a recall again is harmless.
      *
@@ -420,9 +480,13 @@ public class RsyncedDmfTarArchive implements Archive {
 
     private void deleteLocalDmfTar() throws IOException {
         Files.deleteIfExists(completeMarker);
-        if (Files.exists(localDmfTar)) {
+        deleteDmfTarDirectory(localDmfTar);
+    }
+
+    private static void deleteDmfTarDirectory(Path dmfTar) throws IOException {
+        if (Files.exists(dmfTar)) {
             // dmftar makes everything readonly, even the directories, so we need to set write-permissions to be able to delete the files in them.
-            try (var stream = Files.walk(localDmfTar)) {
+            try (var stream = Files.walk(dmfTar)) {
                 stream.filter(Files::isDirectory).forEach(path -> {
                     try {
                         Files.setPosixFilePermissions(path, DELETE_PERMISSIONS);
@@ -433,7 +497,7 @@ public class RsyncedDmfTarArchive implements Archive {
                 });
             }
         }
-        FileUtils.deleteDirectory(localDmfTar.toFile());
+        FileUtils.deleteDirectory(dmfTar.toFile());
     }
 
     private void runRemote(String script, String description) {

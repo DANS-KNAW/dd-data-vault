@@ -104,6 +104,14 @@ dataVault:
       deleteFiles: true
 
   #
+  # Exporting OCFL objects to a local OCFL storage root, for validation by an independent tool. Create the root directory before requesting an export.
+  #
+  export:
+    enabled: true
+    root: data/export
+    maxParallelDownloads: 2
+
+  #
   # Settings for the layer store in which the data vault stores its data.
   #
   layerStore:

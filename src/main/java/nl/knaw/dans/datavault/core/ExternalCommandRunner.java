@@ -20,7 +20,6 @@ import nl.knaw.dans.datavault.config.ExternalCommandConfig;
 import nl.knaw.dans.datavault.config.RetryConfig;
 import org.apache.commons.exec.CommandLine;
 import org.apache.commons.exec.DefaultExecutor;
-import org.apache.commons.exec.PumpStreamHandler;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -29,13 +28,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
- * Runs configured external commands towards the remote archive. All commands are subject to the moratorium: none is started while a moratorium is in effect, and a failing command whose output
- * contains the moratorium trigger text starts one.
+ * Runs configured external commands towards the remote archive. All commands are subject to the moratorium: none is started while a moratorium is in
+ * effect, and a failing command whose output contains the moratorium trigger text starts one.
  */
 @Slf4j
 public class ExternalCommandRunner {
     private final MoratoriumManager moratoriumManager;
     private final RetryConfig retryConfig;
+
     public ExternalCommandRunner(MoratoriumManager moratoriumManager, RetryConfig retryConfig) {
         this.moratoriumManager = moratoriumManager;
         this.retryConfig = retryConfig;
@@ -50,10 +50,12 @@ public class ExternalCommandRunner {
     }
 
     /**
-     * Runs the command once. The arguments are passed as they are (no shell is involved), after replacing the placeholders, e.g. <code>${name}</code>.
+     * Runs the command once. The arguments are passed as they are (no shell is involved), after replacing the placeholders, e.g.
+     * <code>${name}</code>.
      *
      * @return the exit code and the combined standard output and standard error of the command
-     * @throws MoratoriumException if a moratorium is in effect
+     * @throws MoratoriumException         if a moratorium is in effect
+     * @throws CommandInterruptedException if the thread is interrupted; the command is then stopped
      */
     public CommandResult run(ExternalCommandConfig command, Map<String, String> placeholders) {
         moratoriumManager.failIfUnderMoratorium();
@@ -63,15 +65,18 @@ public class ExternalCommandRunner {
 
         var outputStream = new ByteArrayOutputStream();
         var executor = DefaultExecutor.builder().get();
-        executor.setExitValues(null);
-        executor.setStreamHandler(new PumpStreamHandler(outputStream));
+        executor.setStreamHandler(InterruptibleExecution.streamHandler(outputStream));
         try {
-            var exitCode = executor.execute(commandLine);
+            var exitCode = InterruptibleExecution.execute(executor, commandLine);
             var output = outputStream.toString(StandardCharsets.UTF_8);
             if (exitCode != 0) {
                 moratoriumManager.checkOutput(output);
             }
             return new CommandResult(exitCode, output);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CommandInterruptedException("Interrupted while running command " + commandLine, e);
         }
         catch (IOException e) {
             throw new UncheckedIOException("Could not run command " + commandLine, e);
@@ -84,8 +89,9 @@ public class ExternalCommandRunner {
      * @param description  a description of the action, for logging and error messages
      * @param stopOnOutput if the output of a failed attempt contains this text, the failed result is returned instead of trying again; may be null
      * @return the result of the successful attempt, or of the attempt that stopped the retrying
-     * @throws MoratoriumException    if a moratorium is (or becomes) in effect
-     * @throws CommandFailedException if the maximum number of attempts is used up
+     * @throws MoratoriumException         if a moratorium is (or becomes) in effect
+     * @throws CommandFailedException      if the maximum number of attempts is used up
+     * @throws CommandInterruptedException if the thread is interrupted; a running command is then stopped
      */
     public CommandResult runWithRetry(ExternalCommandConfig command, Map<String, String> placeholders, String description, String stopOnOutput) {
         for (var attempt = 1; ; attempt++) {
@@ -98,7 +104,8 @@ public class ExternalCommandRunner {
                 }
                 return result;
             }
-            log.warn("{} failed (attempt {} of {}), exit code {}: {}", description, attempt, retryConfig.getMaxAttempts(), result.exitCode(), result.output());
+            log.warn("{} failed (attempt {} of {}), exit code {}: {}", description, attempt, retryConfig.getMaxAttempts(), result.exitCode(),
+                result.output());
             moratoriumManager.failIfUnderMoratorium();
             if (attempt >= retryConfig.getMaxAttempts()) {
                 throw new CommandFailedException(description, result.exitCode(), result.output());
@@ -108,7 +115,7 @@ public class ExternalCommandRunner {
             }
             catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new IllegalStateException("Interrupted while waiting to retry: " + description, e);
+                throw new CommandInterruptedException("Interrupted while waiting to retry: " + description, e);
             }
         }
     }
