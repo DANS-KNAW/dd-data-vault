@@ -31,6 +31,17 @@ layer, so that only archived content is exported; another layer can be chosen wi
 is full, the export shows the state at the moment the next layer was created. The job reports that moment (`stateAt`), and which of the requested
 objects have changes in newer layers, so that their current state differs from the exported one.
 
+!!! warning "All exported files come from the archives, not from the database"
+
+    Every exported file is extracted from the archive of its layer, also the files of which the vault keeps a copy in its database (the
+    inventories and their sidecars). The database copies are only used afterwards, to compare them with the exported inventories (see
+    [The export job](#the-export-job)). This way, the export shows what is actually in the archives.
+
+    As a consequence, exporting a single object usually means retrieving more than one layer: the files directly in the storage root and in the
+    `extensions` directory were written when the vault was created, so they are in one of its oldest layers, and the versions of the object may be
+    spread over several other layers. Each of these layers is recalled from tape if needed and downloaded as a whole, so even a small export can
+    take long and needs disk space for the archives of several layers.
+
 Before you start
 ----------------
 
