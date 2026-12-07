@@ -16,6 +16,8 @@
 package nl.knaw.dans.datavault.resources;
 
 import io.dropwizard.jackson.Jackson;
+import nl.knaw.dans.datavault.core.ExportJob;
+import nl.knaw.dans.datavault.core.ExportReopenLock;
 import nl.knaw.dans.datavault.core.ImportPurgeGate;
 import nl.knaw.dans.datavault.LayerStatusJsonMixin;
 import nl.knaw.dans.datavault.api.LayerJobDto;
@@ -24,6 +26,7 @@ import nl.knaw.dans.datavault.core.LayerArchiveJob;
 import nl.knaw.dans.datavault.core.MoratoriumException;
 import nl.knaw.dans.datavault.core.LayerArchiveJob.Phase;
 import nl.knaw.dans.datavault.core.LayerArchiveJob.Type;
+import nl.knaw.dans.datavault.db.ExportJobDao;
 import nl.knaw.dans.datavault.db.LayerArchiveJobDao;
 import nl.knaw.dans.layerstore.LayerState;
 import nl.knaw.dans.layerstore.LayeredItemStore;
@@ -56,7 +59,9 @@ public class LayersApiResourceTest {
     private final LayeredItemStore store = mock(LayeredItemStore.class);
     private final LayerArchiveJobDao jobs = mock(LayerArchiveJobDao.class);
     private final LayerArchiveJobDao reopenJobs = mock(LayerArchiveJobDao.class);
-    private final LayersApiResource resource = new LayersApiResource(store, jobs, reopenJobs, new ImportPurgeGate());
+    private final ExportJobDao exportJobs = mock(ExportJobDao.class);
+    private final LayersApiResource resource = new LayersApiResource(store, jobs, reopenJobs, new ImportPurgeGate(), exportJobs,
+        new ExportReopenLock());
 
     @Test
     public void id_returns_open_and_closed_status_with_size() throws Exception {
@@ -172,6 +177,21 @@ public class LayersApiResourceTest {
         when(store.getLayerState(ID)).thenThrow(new IllegalArgumentException("No layer found with id " + ID));
 
         assertThat(resource.layersIdReopenPost(ID).getStatus()).isEqualTo(404);
+        verify(reopenJobs, never()).registerReopen(ID);
+    }
+
+    @Test
+    public void reopen_returns_409_while_an_export_job_is_unfinished() {
+        when(store.getTopLayerId()).thenReturn(ID + 1);
+        when(store.getLayerState(ID)).thenReturn(LayerState.ARCHIVED);
+        var exportJob = new ExportJob();
+        exportJob.setId(JOB_ID);
+        when(exportJobs.findUnfinished()).thenReturn(Optional.of(exportJob));
+
+        var response = resource.layersIdReopenPost(ID);
+
+        assertThat(response.getStatus()).isEqualTo(409);
+        assertThat(response.getEntity()).asString().contains("Export job " + JOB_ID + " is unfinished");
         verify(reopenJobs, never()).registerReopen(ID);
     }
 

@@ -135,6 +135,28 @@ dataVault:
     pollingInterval: 10 seconds
 
   #
+  # Exporting OCFL objects to a local OCFL storage root, so that it can be validated by an independent tool (e.g., ocfl-validate or rocfl). An export
+  # contains the files directly in the storage root, the extensions directory and the requested objects (or all objects), as they were up to and
+  # including one layer. The archives of the layers are recalled, downloaded and only the needed files are extracted.
+  # See https://dans-knaw.github.io/dd-data-vault/export/
+  #
+  export:
+    # Whether exports may be requested. Disabled by default. Jobs that were already requested are finished (or cancelled) either way.
+    enabled: false
+    # The directory under which each export job gets a directory of its own, with the storage root in its subdirectory 'root'. Exporting is only
+    # possible if this is set. Intended for a separate, temporary disk that has room for the exported files and for the archives being downloaded. It
+    # is checked when an export is requested, not at startup, so that the service starts when the disk is absent.
+    root:
+    # The maximum number of layers whose archives are downloaded and extracted at the same time. Each needs room for its archive in the job directory.
+    maxParallelDownloads: 2
+    # How often to poll for export jobs to start. Export jobs run one at a time.
+    pollingInterval: 10 seconds
+    # How long to wait between checks of whether the recall of a layer's archive (from tape) has completed.
+    recallCheckInterval: 10 minutes
+    # An export job fails if the recall of a layer's archive has not completed within this time after it was requested.
+    maxRecallWait: 3 days
+
+  #
   # Settings for the layer store in which the data vault stores its data.
   #
   layerStore:

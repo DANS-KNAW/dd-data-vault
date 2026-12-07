@@ -51,12 +51,12 @@ public class OcflApiResourcePurgeTest {
     public void setUp() {
         repositoryProvider = mock(RepositoryProvider.class);
         purgeJobDao = mock(PurgeJobDao.class);
-        resource = new OcflApiResource(repositoryProvider, purgeJobDao, true);
+        resource = new OcflApiResource(repositoryProvider, purgeJobDao, true, null);
     }
 
     @Test
     public void purge_should_be_refused_with_403_if_disabled() {
-        resource = new OcflApiResource(repositoryProvider, purgeJobDao, false);
+        resource = new OcflApiResource(repositoryProvider, purgeJobDao, false, null);
 
         var response = resource.ocflObjectsIdPurgePost(OBJECT_ID, new PurgeRequestDto().reason("reason"));
 

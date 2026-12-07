@@ -19,6 +19,9 @@ import io.dropwizard.db.PooledDataSourceFactory;
 import io.dropwizard.hibernate.HibernateBundle;
 import nl.knaw.dans.datavault.config.DdDataVaultConfig;
 import nl.knaw.dans.datavault.core.ConsistencyCheck;
+import nl.knaw.dans.datavault.core.ExportJob;
+import nl.knaw.dans.datavault.core.ExportJobLayer;
+import nl.knaw.dans.datavault.core.ExportJobObject;
 import nl.knaw.dans.datavault.core.ImportJob;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
 import nl.knaw.dans.datavault.core.PurgeJob;
@@ -28,7 +31,8 @@ import nl.knaw.dans.layerstore.ItemRecord;
 public class DdDataVautHibernateBundle extends HibernateBundle<DdDataVaultConfig> {
 
     public DdDataVautHibernateBundle() {
-        super(ItemRecord.class, ImportJob.class, LayerArchiveJob.class, ConsistencyCheck.class, VaultObject.class, PurgeJob.class);
+        super(ItemRecord.class, ImportJob.class, LayerArchiveJob.class, ConsistencyCheck.class, VaultObject.class, PurgeJob.class, ExportJob.class,
+            ExportJobLayer.class, ExportJobObject.class);
     }
 
     @Override

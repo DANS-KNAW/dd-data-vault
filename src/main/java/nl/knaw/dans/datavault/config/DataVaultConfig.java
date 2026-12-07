@@ -43,4 +43,8 @@ public class DataVaultConfig {
     @NotNull
     @Valid
     private PurgeConfig purge = new PurgeConfig();
+
+    @NotNull
+    @Valid
+    private ExportConfig export = new ExportConfig();
 }

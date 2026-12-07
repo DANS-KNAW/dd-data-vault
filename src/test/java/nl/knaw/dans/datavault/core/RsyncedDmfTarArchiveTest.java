@@ -19,7 +19,9 @@ import io.dropwizard.util.DataSize;
 import io.dropwizard.util.Duration;
 import nl.knaw.dans.datavault.config.DmfTarArchiveProviderFactory;
 import nl.knaw.dans.datavault.config.ExternalCommandConfig;
+import nl.knaw.dans.layerstore.ExtractionListener;
 import nl.knaw.dans.layerstore.Archive;
+import nl.knaw.dans.layerstore.PathList;
 import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,10 +33,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -83,6 +88,20 @@ public class RsyncedDmfTarArchiveTest {
               --verify)
                 [ ! -f "$(dirname "$0")/local-verify.invalid" ]
                 ;;
+              -x)
+                # -x -f <archive> --files-from0=<list>: copies the listed members (./-prefixed) from <archive>/content to the working directory
+                d=$(dirname "$0")
+                echo "$PWD" > "$d/extract.cwd"
+                tr '\\0' '\\n' < "${4#--files-from0=}" > "$d/extract.members"
+                ls "$(dirname "$3")" > "$d/extract.workdir"
+                # Like the real dmftar, which does not stop its tar when it is terminated
+                if [ -f "$d/extract.sleep" ]; then sleep 60 & echo $! > "$d/extract.child"; wait; fi
+                status=0
+                while IFS= read -r m; do
+                  if [ -f "$3/content/$m" ]; then mkdir -p "$(dirname "$m")" && cp "$3/content/$m" "$m"; else echo "$m: Not found in archive"; status=255; fi
+                done < "$d/extract.members"
+                exit $status
+                ;;
             esac
             """);
         var rsync = script("rsync", """
@@ -93,6 +112,7 @@ public class RsyncedDmfTarArchiveTest {
               cat "$d/rsync.msg" 2>/dev/null || echo "connection reset"
               exit 12
             fi
+            [ ! -f "$d/rsync.sleep" ] || exec sleep 60
             for a in "$@"; do case "$a" in -*) ;; *) if [ -z "$src" ]; then src=$a; else dst=$a; fi;; esac; done
             src=${src#*:}
             dst=${dst#*:}
@@ -591,6 +611,133 @@ public class RsyncedDmfTarArchiveTest {
         assertThat(moratoriumManager.isUnderMoratorium()).isTrue();
 
         assertThatThrownBy(archive::listAllItems)
+            .isInstanceOf(MoratoriumException.class);
+    }
+
+    private Path writePathList(String... paths) throws IOException {
+        var pathList = testDir.resolve("paths");
+        PathList.write(pathList, List.of(paths));
+        return pathList;
+    }
+
+    private Path archiveWithFiles() throws IOException {
+        Files.createDirectories(stagingDir.resolve("obj/v1/content"));
+        Files.writeString(stagingDir.resolve("obj/inventory.json"), "inventory");
+        Files.writeString(stagingDir.resolve("obj/v1/content/file with space.txt"), "content");
+        createArchive().archiveFrom(stagingDir);
+        assertThat(remoteRoot.resolve(NAME)).exists();
+        return Files.createDirectories(testDir.resolve("export-root"));
+    }
+
+    @Test
+    public void extractFiles_downloads_into_the_work_dir_extracts_the_listed_files_and_cleans_up() throws Exception {
+        var target = archiveWithFiles();
+        var workDir = Files.createDirectories(testDir.resolve("export-transfer"));
+
+        var steps = new ArrayList<String>();
+        var listener = new ExtractionListener() {
+
+            @Override
+            public void downloading() {
+                steps.add("downloading, downloaded: " + Files.exists(workDir.resolve(NAME)));
+            }
+
+            @Override
+            public void extracting() {
+                steps.add("extracting, downloaded: " + Files.exists(workDir.resolve(NAME)));
+            }
+        };
+
+        createArchive().extractFiles(writePathList("obj/inventory.json", "obj/v1/content/file with space.txt"), target, workDir, listener);
+
+        assertThat(steps).containsExactly("downloading, downloaded: false", "extracting, downloaded: true");
+
+        assertThat(target.resolve("obj/inventory.json")).hasContent("inventory");
+        assertThat(target.resolve("obj/v1/content/file with space.txt")).hasContent("content");
+        assertThat(target.resolve("data.txt")).doesNotExist();
+        assertThat(binDir.resolve("extract.members")).hasContent("./obj/inventory.json\n./obj/v1/content/file with space.txt");
+        assertThat(binDir.resolve("extract.cwd")).hasContent(target.toAbsolutePath().toString());
+        // The download and the member list were in the work dir during extraction, and are removed afterward
+        assertThat(binDir.resolve("extract.workdir")).hasContent(NAME + "\n" + NAME + ".members");
+        assertThat(workDir).isEmptyDirectory();
+        assertThat(localTransferRoot.resolve(NAME)).doesNotExist();
+    }
+
+    @Test
+    public void extractFiles_fails_on_a_missing_member_and_cleans_up() throws Exception {
+        var target = archiveWithFiles();
+        var workDir = Files.createDirectories(testDir.resolve("export-transfer"));
+
+        assertThatThrownBy(
+            () -> createArchive().extractFiles(writePathList("obj/inventory.json", "obj/missing.txt"), target, workDir, ExtractionListener.NONE))
+            .isInstanceOf(IOException.class)
+            .hasMessageContaining("exited with code 255")
+            .hasMessageContaining("./obj/missing.txt: Not found in archive");
+        assertThat(workDir).isEmptyDirectory();
+    }
+
+    @Test
+    public void extractFiles_refuses_paths_outside_the_archive() throws Exception {
+        var target = archiveWithFiles();
+        var workDir = Files.createDirectories(testDir.resolve("export-transfer"));
+
+        assertThatThrownBy(() -> createArchive().extractFiles(writePathList("obj/../../outside"), target, workDir, ExtractionListener.NONE))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> createArchive().extractFiles(writePathList("/etc/passwd"), target, workDir, ExtractionListener.NONE))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThat(workDir).isEmptyDirectory();
+    }
+
+    @Test
+    public void extractFiles_stops_the_download_when_interrupted() throws Exception {
+        var target = archiveWithFiles();
+        var workDir = Files.createDirectories(testDir.resolve("export-transfer"));
+        Files.writeString(binDir.resolve("rsync.sleep"), "");
+
+        assertInterruptible(() -> createArchive().extractFiles(writePathList("obj/inventory.json"), target, workDir, ExtractionListener.NONE));
+        assertThat(workDir).isEmptyDirectory();
+    }
+
+    @Test
+    public void extractFiles_stops_dmftar_and_its_children_when_interrupted() throws Exception {
+        var target = archiveWithFiles();
+        var workDir = Files.createDirectories(testDir.resolve("export-transfer"));
+        Files.writeString(binDir.resolve("extract.sleep"), "");
+
+        assertInterruptible(() -> createArchive().extractFiles(writePathList("obj/inventory.json"), target, workDir, ExtractionListener.NONE));
+        assertThat(workDir).isEmptyDirectory();
+        ExternalCommandRunnerTest.assertNotAlive(binDir.resolve("extract.child"));
+    }
+
+    private interface Extraction {
+        void run() throws Exception;
+    }
+
+    private void assertInterruptible(Extraction extraction) throws Exception {
+        var result = new CompletableFuture<Throwable>();
+        var thread = new Thread(() -> {
+            try {
+                extraction.run();
+                result.complete(null);
+            }
+            catch (Exception e) {
+                result.complete(e);
+            }
+        });
+        var start = System.nanoTime();
+        thread.start();
+        Thread.sleep(1000);
+        thread.interrupt();
+        assertThat(result.get(30, TimeUnit.SECONDS)).isInstanceOf(InterruptedException.class);
+        assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start)).isLessThan(30);
+    }
+
+    @Test
+    public void extractFiles_fails_under_moratorium() throws Exception {
+        var target = archiveWithFiles();
+        moratoriumManager.checkOutput("Connection refused");
+
+        assertThatThrownBy(() -> createArchive().extractFiles(writePathList("obj/inventory.json"), target, testDir, ExtractionListener.NONE))
             .isInstanceOf(MoratoriumException.class);
     }
 }

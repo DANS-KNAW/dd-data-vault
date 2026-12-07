@@ -20,8 +20,10 @@ import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import nl.knaw.dans.datavault.Conversions;
 import nl.knaw.dans.datavault.api.LayerStatusDto;
+import nl.knaw.dans.datavault.core.ExportReopenLock;
 import nl.knaw.dans.datavault.core.ImportPurgeGate;
 import nl.knaw.dans.datavault.core.LayerArchiveJob;
+import nl.knaw.dans.datavault.db.ExportJobDao;
 import nl.knaw.dans.datavault.db.LayerArchiveJobDao;
 import nl.knaw.dans.layerstore.LayerState;
 import nl.knaw.dans.layerstore.LayeredItemStore;
@@ -50,6 +52,8 @@ public class LayersApiResource implements LayersApi {
     private final LayerArchiveJobDao archiveJobDao;
     private final LayerArchiveJobDao reopenJobDao;
     private final ImportPurgeGate importPurgeGate;
+    private final ExportJobDao exportJobDao;
+    private final ExportReopenLock exportReopenLock;
 
     /*
      * The @UnitOfWork annotation will do no good here, as the archiving process is off-loaded to a separate thread. The part that interacts with the database is the LayerConsistencyChecker which
@@ -154,7 +158,8 @@ public class LayersApiResource implements LayersApi {
     }
 
     /*
-     * Only registers a reopen job; the reopening itself, which may involve waiting for a recall from tape, is done by the reopen job executor.
+     * Only registers a reopen job; the reopening itself, which may involve waiting for a recall from tape, is done by the reopen job executor. Refused
+     * while an export job is unfinished, because an export needs its layers to stay ARCHIVED.
      */
     @Override
     public Response layersIdReopenPost(Long layerId) {
@@ -166,7 +171,13 @@ public class LayersApiResource implements LayersApi {
             if (state == LayerState.OPEN) {
                 return textResponse(BAD_REQUEST, "Layer " + layerId + " is already OPEN");
             }
-            var job = reopenJobDao.registerReopen(layerId);
+            var job = exportReopenLock.call(() -> {
+                exportJobDao.findUnfinished().ifPresent(exportJob -> {
+                    throw new IllegalStateException(
+                        "Export job %s is unfinished; layers cannot be reopened until it has finished".formatted(exportJob.getId()));
+                });
+                return reopenJobDao.registerReopen(layerId);
+            });
             log.info("Layer {} (state {}) scheduled for reopening in job {}", layerId, state, job.getId());
             return Response.status(ACCEPTED).entity(conversions.convert(job)).build();
         }

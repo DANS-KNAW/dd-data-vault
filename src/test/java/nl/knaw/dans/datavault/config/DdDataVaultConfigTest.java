@@ -72,6 +72,40 @@ public class DdDataVaultConfigTest {
     }
 
     @Test
+    public void default_configuration_has_export_disabled_without_root() throws Exception {
+        var export = parse(Path.of("src/main/assembly/dist/cfg/config.yml")).getDataVault().getExport();
+        assertThat(export.isEnabled()).isFalse();
+        assertThat(export.getRoot()).isNull();
+        assertThat(export.isAvailable()).isFalse();
+        assertThat(export.getMaxParallelDownloads()).isEqualTo(2);
+        assertThat(export.getPollingInterval()).isEqualTo(Duration.seconds(10));
+        assertThat(export.getRecallCheckInterval()).isEqualTo(Duration.minutes(10));
+        assertThat(export.getMaxRecallWait()).isEqualTo(Duration.days(3));
+    }
+
+    @Test
+    public void debug_etc_configuration_has_export_enabled() throws Exception {
+        var export = parse(Path.of("src/test/resources/debug-etc/config.yml")).getDataVault().getExport();
+        assertThat(export.isAvailable()).isTrue();
+        assertThat(export.getRoot()).isEqualTo(Path.of("data/export"));
+    }
+
+    @Test
+    public void export_gets_defaults_when_omitted() throws Exception {
+        var debugConfig = Files.readString(Path.of("src/test/resources/debug-etc/config.yml"));
+        var block = "  export:\n    enabled: true\n    root: data/export\n    maxParallelDownloads: 2\n";
+        assertThat(debugConfig).contains(block);
+        var file = testDir.resolve("no-export.yml");
+        Files.writeString(file, debugConfig.replace(block, ""));
+
+        var export = parse(file).getDataVault().getExport();
+
+        assertThat(export.isEnabled()).isFalse();
+        assertThat(export.isAvailable()).isFalse();
+        assertThat(export.getMaxParallelDownloads()).isEqualTo(2);
+    }
+
+    @Test
     public void layer_reopener_gets_defaults_when_omitted() throws Exception {
         var debugConfig = Files.readString(Path.of("src/test/resources/debug-etc/config.yml"));
         var start = debugConfig.indexOf("    layerReopener:");
