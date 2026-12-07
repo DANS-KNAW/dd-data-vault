@@ -11,9 +11,8 @@ window.addEventListener('load', function() {
 
 The content of a Data Vault is spread over layers, most of which are archived, for example on tape. To check that this content is valid OCFL, with
 correct fixity, the vault can *export* a selection of its objects, or all of them, to an ordinary OCFL storage root on local disk. An independent
-tool, such as `ocfl-validate.py` from [ocfl-py](https://github.com/zimeon/ocfl-py){:target=_blank} or
-[rocfl](https://github.com/pwinckles/rocfl){:target=_blank}, can then validate that storage root. An export is started and followed by an operator
-with the [dd-data-vault-cli]({{ data_vault_cli_url }}){:target=_blank}.
+tool, such as [rocfl](https://github.com/pwinckles/rocfl){:target=_blank}, can then validate that storage root. An export is started and followed
+by an operator with the [dd-data-vault-cli]({{ data_vault_cli_url }}){:target=_blank}.
 
 An export trusts the database of the vault to say which file is in which layer. Whether the database matches the archives is a different question,
 which the consistency check answers.
@@ -100,14 +99,21 @@ The directory of a job (`<export root>/<job-id>`) contains:
 Validating the export
 ---------------------
 
-When the job is `DONE`, validate the storage root on the server with the tool of your choice, for example:
+When the job is `DONE`, validate the storage root on the server with [rocfl](https://github.com/pwinckles/rocfl){:target=_blank}:
 
 ```bash
-ocfl-validate.py <export root>/<job-id>/root
+rocfl -r <export root>/<job-id>/root validate
 ```
 
-The validator checks, among other things, the fixity of every file in the export against the digests in the inventories, so that damaged content in an
-archive is found.
+rocfl validates the storage hierarchy and every object in it. Among other things, it checks the fixity of every file in the export against the
+digests in the inventories, so that damaged content in an archive is found. It warns about the extension `object-version-properties` in the objects
+(W013), which DANS defines itself; these warnings can be ignored.
+
+The validator must support the storage layout of the vault,
+[0007-n-tuple-omit-prefix-storage-layout](https://ocfl.github.io/extensions/0007-n-tuple-omit-prefix-storage-layout.html){:target=_blank},
+because it locates the objects with it. Not every validator does: `ocfl-validate.py` from
+[ocfl-py](https://github.com/zimeon/ocfl-py){:target=_blank} (version 2.1.0) only supports the layouts 0002 and 0003, and rejects the storage root
+(error E071, which its command line does not show: it only exits with status 1). It can still validate the object directories one by one.
 
 Cancelling and deleting
 -----------------------

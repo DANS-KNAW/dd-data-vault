@@ -135,7 +135,7 @@ dataVault:
     pollingInterval: 10 seconds
 
   #
-  # Exporting OCFL objects to a local OCFL storage root, so that it can be validated by an independent tool (e.g., ocfl-validate or rocfl). An export
+  # Exporting OCFL objects to a local OCFL storage root, so that it can be validated by an independent tool (e.g., rocfl). An export
   # contains the files directly in the storage root, the extensions directory and the requested objects (or all objects), as they were up to and
   # including one layer. The archives of the layers are recalled, downloaded and only the needed files are extracted.
   # See https://dans-knaw.github.io/dd-data-vault/export/
