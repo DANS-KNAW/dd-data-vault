@@ -79,4 +79,37 @@ public class ProcessTreeDestroyerTest {
         assertThatThrownBy(() -> outcome.get(2, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
         assertThat(waiter.isAlive()).isTrue();
     }
+
+    @Test
+    public void an_interruption_after_destroying_at_shutdown_does_not_report_the_outcome_either() throws Exception {
+        var process = new ProcessBuilder("sleep", "66").start();
+        var destroyer = new ProcessTreeDestroyer(Duration.ofSeconds(10));
+        destroyer.add(process);
+        // The result arrives only after the interruption, so that the waiting thread is always interrupted while it waits for the result
+        var result = new DefaultExecuteResultHandler();
+        var outcome = new CompletableFuture<Object>();
+        var waiter = new Thread(() -> {
+            try {
+                outcome.complete(destroyer.waitFor(result));
+            }
+            catch (Exception e) {
+                outcome.complete(e);
+            }
+        });
+        waiter.setDaemon(true);
+        waiter.start();
+
+        try {
+            destroyer.destroyAtShutdown();
+            waiter.interrupt();
+            result.onProcessComplete(143);
+
+            assertThat(process.isAlive()).isFalse();
+            assertThatThrownBy(() -> outcome.get(2, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+            assertThat(waiter.isAlive()).isTrue();
+        }
+        finally {
+            destroyer.remove(process);
+        }
+    }
 }

@@ -137,6 +137,10 @@ final class ProcessTreeDestroyer implements ProcessDestroyer {
         catch (InterruptedException e) {
             // The interrupted status was cleared by the exception, so waiting below is possible
             destroy(result);
+            // The thread may also be interrupted because the JVM is shutting down, after or while the shutdown hook killed the command
+            if (destroyedAtShutdown) {
+                blockUntilHalt();
+            }
             throw e;
         }
         if (destroyedAtShutdown) {
@@ -188,7 +192,7 @@ final class ProcessTreeDestroyer implements ProcessDestroyer {
     private void stopTree(ProcessHandle root) throws InterruptedException {
         var tree = new LinkedHashSet<ProcessHandle>();
         tree.add(root);
-            root.descendants().forEach(tree::add);
+        root.descendants().forEach(tree::add);
         log.info("Stopping process tree {}", pids(tree));
         tree.forEach(ProcessHandle::destroy);
         var survivors = awaitExit(tree);
