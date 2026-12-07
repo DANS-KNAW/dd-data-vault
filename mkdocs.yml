@@ -30,6 +30,7 @@ nav:
       - Context: context.md
       - Item store API: item-store-api.md
       - Purging objects: purge.md
+      - Exporting objects: export.md
       - Closing off a storage root: closing-off.md
   - Development:
       - Overview: dev.md
