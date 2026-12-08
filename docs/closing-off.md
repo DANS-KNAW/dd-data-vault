@@ -73,8 +73,8 @@ Step 4: archive the top layer
 data-vault -r <storageRoot> layer new
 ```
 
-This creates a new, empty top layer and starts the archive job of the old one. Follow that job until the old top layer is `ARCHIVED` and its
-`latestJob` has status `SUCCESS`:
+Confirm with `y` when asked (or add `--yes`). This creates a new, empty top layer and starts the archive job of the old one. Follow that job until the old top
+layer is `ARCHIVED` and its `latestJob` has status `SUCCESS`:
 
 ```bash
 data-vault -r <storageRoot> layer status <old-top-layer-id>
