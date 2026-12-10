@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <link rel="shortcut icon" href="img/favicon.ico" />
+    <title>Description - dd-data-vault</title>
+    <link rel="stylesheet" href="css/theme.css" />
+    <link rel="stylesheet" href="css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+        <link href="stylesheets/extra.css" rel="stylesheet" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Description";
+        var mkdocs_page_input_path = "index.md";
+        var mkdocs_page_url = null;
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href="." class="icon icon-home"> dd-data-vault
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="./search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption"><span class="caption-text">Manual</span></p>
+              <ul class="current">
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">Description</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#purpose">Purpose</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#interfaces">Interfaces</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#provided-interfaces">Provided interfaces</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#inbox">Inbox</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#command-api">Command API</a>
+    </li>
+    <li class="toctree-l4"><a class="reference internal" href="#admin-console">Admin console</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#consumed-interfaces">Consumed interfaces</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#dmftar-optional">DMFTAR (optional)</a>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#object-import-directories">Object Import Directories</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#example-version-info-json-file">Example version info JSON file</a>
+    </li>
+        </ul>
+    </li>
+        </ul>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#processing">Processing</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#order-of-batches">Order of batches</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#parallelization-of-object-import-directory-processing">Parallelization of object import directory processing</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#automatic-layer-creation">Automatic layer creation</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#layer-archive-jobs">Layer archive jobs</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#layer-reopen-jobs">Layer reopen jobs</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#deleting-empty-layers">Deleting empty layers</a>
+    </li>
+        </ul>
+    </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="installation/">Installation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="config/">Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="to-api/">API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="context/">Context</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="item-store-api/">Item store API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="purge/">Purging objects</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="export/">Exporting objects</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="closing-off/">Closing off a storage root</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Development</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="dev/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="test-db/">Database for testing</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="test-dmftar/">Testing with dmftar</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="build-warnings/">Build warnings</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href=".">dd-data-vault</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href="." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Manual</li>
+      <li class="breadcrumb-item active">Description</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/DANS-KNAW/dd-data-vault/edit/master/docs/index.md">Edit on DANS-KNAW/dd-data-vault</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="dd-data-vault">dd-data-vault<a class="headerlink" href="#dd-data-vault" title="Permanent link">&para;</a></h1>
+<p>Manages a DANS Data Vault Storage Root</p>
+<h2 id="purpose">Purpose<a class="headerlink" href="#purpose" title="Permanent link">&para;</a></h2>
+<p>A DANS Data Vault Storage Root is an OCFL storage root used to store a collection of long-term preservation objects.</p>
+<h2 id="interfaces">Interfaces<a class="headerlink" href="#interfaces" title="Permanent link">&para;</a></h2>
+<p>This service has the following interfaces:</p>
+<p><img alt="" src="img/overview.png" width="70%" /></p>
+<h3 id="provided-interfaces">Provided interfaces<a class="headerlink" href="#provided-interfaces" title="Permanent link">&para;</a></h3>
+<h4 id="inbox">Inbox<a class="headerlink" href="#inbox" title="Permanent link">&para;</a></h4>
+<ul>
+<li><em>Protocol type</em>: Shared filesystem</li>
+<li><em>Internal or external</em>: <strong>internal</strong></li>
+<li><em>Purpose</em>: to receive <a href="#object-import-directories">Object Import Directories</a></li>
+</ul>
+<h4 id="command-api">Command API<a class="headerlink" href="#command-api" title="Permanent link">&para;</a></h4>
+<ul>
+<li><em>Protocol type</em>: HTTP</li>
+<li><em>Internal or external</em>: <strong>internal</strong></li>
+<li><em>Purpose</em>: to manage the service including starting imports</li>
+</ul>
+<h4 id="admin-console">Admin console<a class="headerlink" href="#admin-console" title="Permanent link">&para;</a></h4>
+<ul>
+<li><em>Protocol type</em>: HTTP</li>
+<li><em>Internal or external</em>: <strong>internal</strong></li>
+<li><em>Purpose</em>: application monitoring and management</li>
+</ul>
+<h3 id="consumed-interfaces">Consumed interfaces<a class="headerlink" href="#consumed-interfaces" title="Permanent link">&para;</a></h3>
+<h4 id="dmftar-optional">DMFTAR (optional)<a class="headerlink" href="#dmftar-optional" title="Permanent link">&para;</a></h4>
+<ul>
+<li><em>Protocol type</em>: Local command invocation</li>
+<li><em>Internal or external</em>: <strong>external</strong></li>
+<li><em>Purpose</em>: to create DMFTAR archives in the <a href="https://dans-knaw.github.io/dans-datastation-architecture/data-archive/" target="_blank">SURF Data Archive</a>. The <code>localTransferRoot</code> setting of the archive provider specifies the
+  local directory in which dmftar directories are created before being transferred (with <code>rsync</code>, configurable) to the archive, and into which they are fetched
+  before being unpacked. When a layer is archived, its dmftar directory is first created locally, then rsynced to a <code>&lt;name&gt;.partial</code> directory in the
+  remote archive root, verified there, and only then moved into place; afterwards the local copy is removed. The tape storage requires a minimal file size: a layer whose content is smaller than <code>minimalArchiveSize</code> (default 1 GB) gets a file <code>__PADDING__</code> in the root of its archive, with a short explanation followed by NUL bytes, so that the archive reaches that size. The padding file is not part of the OCFL storage root and has no record in the database; it is only added while the dmftar is created, and removed again when the layer is unarchived. Someone who extracts the layer archives without the service can delete it. Interrupted transfers are retried and resumed. When a layer is reopened, the dmftar directory is rsynced into <code>localTransferRoot</code> (resuming any partial download), optionally verified locally (<code>verifyDownloadedCopy</code>), extracted into the staging area and then removed locally; at most <code>maxParallelUnarchive</code> layers are unarchived at the same time. Because DMF may have migrated the dmftar to tape, it can first be recalled to disk on the DMF host: the <code>recall.requestCommand</code> (by default <code>daget</code> on all files of the dmftar) requests the recall, and <code>recall.statusCommand</code> (by default <code>dafind</code>, listing all files with their state) is used to check whether all files are back on disk, i.e., in state REG, DUL or MIG, so that waiting for a recall that may take hours does not tie up a connection or an unarchive slot. The <code>rsync</code>, <code>ssh</code> (verify), recall, retry and moratorium settings are documented in the configuration file. While a moratorium is in effect, API requests that need the remote archive (for example, the status of an ARCHIVED layer) are answered with <code>503 Service Unavailable</code> and a <code>Retry-After</code> header giving the number of seconds until the moratorium ends; clients should not retry earlier. This interface is optional because
+  it is only used if the DMFTAR archive provider has been configured. (The other archive providers use Java code to create the archives and do not require an
+  external interface.)</li>
+</ul>
+<h3 id="object-import-directories">Object Import Directories<a class="headerlink" href="#object-import-directories" title="Permanent link">&para;</a></h3>
+<p>Objects versions to be imported must be placed under the inbox in a batch directory. The layout of the batch directory is as follows:</p>
+<pre class="highlight"><code class="language-plaintext">batch-dir
+ ├── urn:nbn:nl:ui:13-26febff0-4fd4-4ee7-8a96-b0703b96f812
+ │   ├── v1
+ │   │   └── &lt;content files&gt;
+ │   ├── v1.json
+ │   ├── v2
+ │   │   └── &lt;content files&gt;
+ │   ├── v2.json
+ │   ├── v3
+ │   │   └── &lt;content files&gt;
+ │   └── v3.json
+ ├── urn:nbn:nl:ui:13-2ced2354-3a9d-44b1-a594-107b3af99789
+ │   ├── v3
+ │   │   └── &lt;content files&gt;
+ │   └── v3.json
+ └── urn:nbn:nl:ui:13-b7c0742f-a9b2-4c11-bffe-615dbe24c8a0
+      ├── v1
+      │   └── &lt;content files&gt;
+      └── v1.json</code></pre>
+<ul>
+<li><code>batch-dir</code> - The batch directory is the directory where the batch of objects to be imported is placed.</li>
+<li><code>urn:nbn:nl:ui:13-26febff0-4fd4-4ee7-8a96-b0703b96f812</code> - The directory name is the identifier of the object in the OCFL Storage Root. The pattern that an
+  identifier must match can be <a href="https://github.com/DANS-KNAW/dd-data-vault/blob/master/src/main/assembly/dist/cfg/config.yml" target="_blank">configured</a>.</li>
+<li><code>v1</code>, <code>v2</code>, <code>v3</code> - The version directories contain the content of the object versions. The version directories must be named <code>v1</code>, <code>v2</code>, <code>v3</code>, etc.
+  The first version directory must be named after the next version to be created in the OCFL object.</li>
+<li>A version directory must be accompanied by a version info JSON file named <code>vN.json</code>, where <code>N</code> is the version number (e.g., <code>v2.json</code> for
+  version 2). This version info JSON file is required for every version. It must have a structure as in the example below.</li>
+</ul>
+<h5 id="example-version-info-json-file">Example version info JSON file<a class="headerlink" href="#example-version-info-json-file" title="Permanent link">&para;</a></h5>
+<pre class="highlight"><code class="language-json">{
+  "version-info": {
+    "user": {
+      "name": "John Doe",
+      "email": "john.doe@mail.com"
+    },
+    "message": "Commit message"
+  },
+  "object-version-properties": {
+    "dataset-version": "1.2",
+    "packaging-format": "DANS RDA BagPack/1.0.0"
+  }
+}</code></pre>
+<p>Requirements and notes:</p>
+<ul>
+<li>The <code>version-info</code> object is mandatory and must include <code>user.name</code>, <code>user.email</code>, and <code>message</code>.</li>
+<li><code>version-info.user.email</code> may be specified with or without the <code>mailto:</code> prefix; the service will normalize it to <code>mailto:</code>.</li>
+<li>The <code>object-version-properties</code> object is optional and may contain any custom properties to be stored for the object version. These are written to the
+  <a href="https://dans-knaw.github.io/dans-ocfl-extensions/object-version-properties/object-version-properties/" target="_blank">Object Version Properties</a> extension.</li>
+<li>The object version properties can be changed after the import, for instance to deaccession a version, with the <code>/object-version-properties</code>
+  endpoints of the <a href="to-api/">API</a> or with the <a href="https://dans-knaw.github.io/dd-data-vault-cli/description/#object-version-properties" target="_blank">data-vault object-property</a> command. Each change is validated against the property
+  registry of the storage root before it is stored.</li>
+</ul>
+<h2 id="processing">Processing<a class="headerlink" href="#processing" title="Permanent link">&para;</a></h2>
+<h3 id="order-of-batches">Order of batches<a class="headerlink" href="#order-of-batches" title="Permanent link">&para;</a></h3>
+<p>To ensure that updates for one object are processed in the correct order, the service will process all batches in the inbox in the order they were received.
+Otherwise, it would be possible that a later batch would overtake an earlier batch. If these two batches contain updates for the same object, this would lead to
+an error because the version directory would not coincide with the next expected version in the OCFL object.</p>
+<h3 id="parallelization-of-object-import-directory-processing">Parallelization of object import directory processing<a class="headerlink" href="#parallelization-of-object-import-directory-processing" title="Permanent link">&para;</a></h3>
+<p>Per batch the object import directory processing can be parallelized because there can be only one object import directory per object in a batch. The task that
+processes the object import directory ensures that the version directories are processed in the correct order.</p>
+<h3 id="automatic-layer-creation">Automatic layer creation<a class="headerlink" href="#automatic-layer-creation" title="Permanent link">&para;</a></h3>
+<p>After processing a batch, the service will check if the maximum size of the layer has been reached. If this is the case, the service will create a new layer
+and start the archiving process of the old layer. Since object import directories are processed in parallel, it is not possible to do a more fine-grained
+check for the maximum size of the layer.</p>
+<p>A new top layer can also be created on request, with <code>POST /layers</code> of the <a href="to-api/">API</a> or with <code>data-vault layer new</code>. The CLI command asks for
+confirmation (<code>--yes</code> skips this), because the archive of a layer whose content is smaller than <code>minimalArchiveSize</code> is <a href="#dmftar-optional">padded</a> to that
+size, so that creating new layers often can take up much more space on tape than the content itself. Creating a new top layer is the only way to close and
+archive the top layer: closing, archiving or rearchiving the top layer itself is refused with <code>400</code>, because a storage root without an open top layer cannot be
+written to, and at the next start of the service another staged layer, for example a reopened older layer, would become the top layer. To archive everything,
+for example when the storage root is handed over to another organization, see <a href="closing-off/">Closing off a storage root</a>.</p>
+<h3 id="layer-archive-jobs">Layer archive jobs<a class="headerlink" href="#layer-archive-jobs" title="Permanent link">&para;</a></h3>
+<p>Every request to archive a layer (automatic or via the API) is recorded as a job in the <code>layer_archive_job</code> table, with status <code>PENDING</code>, <code>RUNNING</code>, <code>SUCCESS</code> or
+<code>FAILED</code>. The service polls for pending jobs (<code>layerStore.layerArchiver.pollingInterval</code>) and runs at most <code>layerStore.layerArchiver.maxParallelArchiveJobs</code> of them
+in parallel. A job first runs the consistency check of the layer and then archives it. A job created by the rearchive endpoint overwrites an existing archive of the
+layer; other jobs do not, unless they are retried after an interruption, because the earlier attempt may have left a partial archive behind. If the service is
+restarted, unfinished jobs are picked up again. While a
+<a href="#dmftar-optional">moratorium</a> on network actions towards the remote archive is in effect, no jobs are started, and a job that runs into the moratorium goes back to
+<code>PENDING</code>. A job that fails stays <code>FAILED</code>; the layer remains in the staging area and can be archived again via the API.</p>
+<h3 id="layer-reopen-jobs">Layer reopen jobs<a class="headerlink" href="#layer-reopen-jobs" title="Permanent link">&para;</a></h3>
+<p>Reopening a layer is also done by a job, recorded in the same <code>layer_archive_job</code> table with type <code>REOPEN</code> (archive jobs have type <code>ARCHIVE</code>). A layer has at most one
+unfinished job at a time, whatever its type: a request to reopen a layer that is still waiting to be archived is refused, and vice versa. Reopen jobs have their own
+polling interval and parallelism limit (<code>layerStore.layerReopener</code>). A CLOSED layer is reopened at once. For an ARCHIVED layer whose archive must first be recalled from
+tape (see <code>recall</code> in the <a href="#dmftar-optional">DMFTAR</a> settings), the job requests the recall, enters the phase <code>RECALLING</code> and goes back to <code>PENDING</code> until the next check
+(<code>recallCheckInterval</code>), so that waiting for the recall, which may take hours, does not occupy a worker. Once the archive is on disk, the job enters the phase
+<code>UNARCHIVING</code>, downloads and unpacks the layer, and ends in <code>SUCCESS</code>. The recall is requested once per job; if it has not completed within <code>maxRecallWait</code>, the job
+fails, and a new reopen request requests the recall again. If the archive was recalled, but has been migrated back to tape before it could be unarchived (e.g., because
+the service was stopped for a long time), the job does not request a second recall, but fails once <code>maxRecallWait</code> has passed since the first request; request the
+reopen again to recover. While the layer is being unarchived it remains ARCHIVED. As for any ARCHIVED layer, only files whose content is stored in the database can
+then be read; the service does not read files from archives.
+A reopened layer must be closed and archived again (with overwrite) explicitly.</p>
+<p>A reopen is requested with <code>POST /layers/{layerId}/reopen</code> of the <a href="to-api/">API</a> or with <code>data-vault layer reopen &lt;ID&gt;</code>. The request returns the job at once
+(<code>202</code>); it is refused with <code>400</code> for the top layer or a layer that is already OPEN, and with <code>409</code> if the layer has an unfinished archive job. Requesting a reopen
+again while a reopen job is unfinished returns that job. The status of a layer (<code>GET /layers/{layerId}</code> or <code>data-vault layer status &lt;ID&gt;</code>) includes its latest job
+(<code>latestJob</code>) with the type, status, phase, the time of the recall request and, while the job waits for a recall, the time of the next check (<code>notBefore</code>).</p>
+<p>The <code>state</code> of the layer status is the state of the layer itself: <code>OPEN</code>, <code>CLOSED</code> or <code>ARCHIVED</code>. The <code>status</code> in <code>latestJob</code> is the status of
+the job: <code>PENDING</code> (waiting for its next turn), <code>RUNNING</code> (being worked on by the service), <code>SUCCESS</code> or <code>FAILED</code>. The <code>phase</code> tells how far a reopen job of an ARCHIVED
+layer has come; it is absent for other jobs, and as long as the job has not reached the first phase. It is not changed when the job ends, so a finished job shows the last
+phase it reached. The combinations for a reopen job of an ARCHIVED layer are:</p>
+<script>
+window.addEventListener('load', function() {
+    setColumnWidths("Job status", "15%", "20%", "65%");
+});
+</script>
+
+<table>
+<thead>
+<tr>
+<th>Job <code>status</code></th>
+<th><code>phase</code></th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PENDING</code></td>
+<td>absent</td>
+<td>Waiting to be started, for the first time or after a moratorium or a restart of the service</td>
+</tr>
+<tr>
+<td><code>RUNNING</code></td>
+<td>absent</td>
+<td>Checking whether the archive is on disk, or requesting the recall (takes longer if the remote commands fail and are retried)</td>
+</tr>
+<tr>
+<td><code>PENDING</code></td>
+<td><code>RECALLING</code></td>
+<td>Waiting for the recall; the next check is at <code>notBefore</code>, so this does not change at the moment the recall completes</td>
+</tr>
+<tr>
+<td><code>RUNNING</code></td>
+<td><code>RECALLING</code></td>
+<td>Checking whether the recall has completed</td>
+</tr>
+<tr>
+<td><code>RUNNING</code></td>
+<td><code>UNARCHIVING</code></td>
+<td>Downloading and unpacking the archive, or waiting for another download (<code>maxParallelUnarchive</code>)</td>
+</tr>
+<tr>
+<td><code>PENDING</code></td>
+<td><code>UNARCHIVING</code></td>
+<td>Unarchiving was interrupted (by a moratorium or a restart of the service) and will be started again</td>
+</tr>
+<tr>
+<td><code>SUCCESS</code></td>
+<td>last reached</td>
+<td>The layer has been reopened</td>
+</tr>
+<tr>
+<td><code>FAILED</code></td>
+<td>last reached</td>
+<td>The reopen failed; see <code>message</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="deleting-empty-layers">Deleting empty layers<a class="headerlink" href="#deleting-empty-layers" title="Permanent link">&para;</a></h3>
+<p>A layer that contains no items anymore, i.e., only the root directory, for example because a <a href="purge/">purge</a> removed the only object in it, is deleted
+with <code>DELETE /layers/{layerId}</code> of the <a href="to-api/">API</a> or with <code>data-vault layer delete-empty &lt;ID&gt;</code>. The service deletes the archive of the layer, then its
+staging directory and finally its records in the database. This cannot be undone. Only an OPEN or CLOSED layer that is not the top layer can be deleted:
+an ARCHIVED layer must be reopened first, so that the service can check that it is empty. The request is refused with <code>400</code> for the top layer, an
+ARCHIVED layer or a layer that contains items, and with <code>409</code> if the layer has an unfinished archive or reopen job. The jobs of a deleted layer are kept
+in <code>layer_archive_job</code> as history; the layer itself is no longer listed, and its status is <code>404</code>.</p>
+<p>If the deletion is interrupted, for example because the archive host cannot be reached, request it again to complete it. If the service stops after
+the layer has been removed from storage, but before its records were deleted, it deletes those records at the next startup, before the check of the
+layer IDs (<code>initChecks.layerIds</code>).</p>
+<p>An empty layer is not archived, because its archive would contain no content, only the <a href="#dmftar-optional">padding</a> needed for the tape storage: a
+request to archive or rearchive it is refused with <code>409</code> and a message that points to the delete request. For the same reason, a new top layer
+(<code>POST /layers</code>) is refused with <code>409</code> while the current top layer is empty, as creating it would archive the current one. An archive job that finds
+its layer empty, for example because it was registered before this rule existed, fails with the same message.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="installation/" class="btn btn-neutral float-right" title="Installation">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/DANS-KNAW/dd-data-vault" class="fa fa-code-fork" style="color: #fcfcfc"> DANS-KNAW/dd-data-vault</a>
+        </span>
+    
+    
+    
+      <span><a href="installation/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = ".";</script>
+    <script src="js/theme_extra.js"></script>
+    <script src="js/theme.js"></script>
+      <script src="javascripts/extra.js"></script>
+      <script src="search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

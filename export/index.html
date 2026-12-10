@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <link rel="shortcut icon" href="../img/favicon.ico" />
+    <title>Exporting objects - dd-data-vault</title>
+    <link rel="stylesheet" href="../css/theme.css" />
+    <link rel="stylesheet" href="../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+        <link href="../stylesheets/extra.css" rel="stylesheet" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Exporting objects";
+        var mkdocs_page_input_path = "export.md";
+        var mkdocs_page_url = null;
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href=".." class="icon icon-home"> dd-data-vault
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption"><span class="caption-text">Manual</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="..">Description</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../installation/">Installation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../config/">Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../to-api/">API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../context/">Context</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../item-store-api/">Item store API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../purge/">Purging objects</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">Exporting objects</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#what-an-export-contains">What an export contains</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#before-you-start">Before you start</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#requesting-an-export">Requesting an export</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#the-export-job">The export job</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#validating-the-export">Validating the export</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#cancelling-and-deleting">Cancelling and deleting</a>
+    </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../closing-off/">Closing off a storage root</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Development</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../dev/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../test-db/">Database for testing</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../test-dmftar/">Testing with dmftar</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../build-warnings/">Build warnings</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="..">dd-data-vault</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href=".." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Manual</li>
+      <li class="breadcrumb-item active">Exporting objects</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/DANS-KNAW/dd-data-vault/edit/master/docs/export.md">Edit on DANS-KNAW/dd-data-vault</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="exporting-objects-for-validation">Exporting objects for validation<a class="headerlink" href="#exporting-objects-for-validation" title="Permanent link">&para;</a></h1>
+<script>
+window.addEventListener('load', function() {
+    setColumnWidths("Phase", "20%", "80%");
+    setColumnWidths("Layer state", "20%", "80%");
+    setColumnWidths("Directory", "25%", "75%");
+});
+</script>
+
+<p>The content of a Data Vault is spread over layers, most of which are archived, for example on tape. To check that this content is valid OCFL, with
+correct fixity, the vault can <em>export</em> a selection of its objects, or all of them, to an ordinary OCFL storage root on local disk. An independent
+tool, such as <a href="https://github.com/pwinckles/rocfl" target="_blank">rocfl</a>, can then validate that storage root. An export is started and followed
+by an operator with the <a href="https://dans-knaw.github.io/dd-data-vault-cli/" target="_blank">dd-data-vault-cli</a>.</p>
+<p>An export trusts the database of the vault to say which file is in which layer. Whether the database matches the archives is a different question,
+which the consistency check answers.</p>
+<h2 id="what-an-export-contains">What an export contains<a class="headerlink" href="#what-an-export-contains" title="Permanent link">&para;</a></h2>
+<p>An export is an OCFL storage root with:</p>
+<ul>
+<li>the files directly in the storage root of the vault, such as the namaste file and <code>ocfl_layout.json</code>;</li>
+<li>the <code>extensions</code> directory;</li>
+<li>the object roots of the requested objects, or of all objects.</li>
+</ul>
+<p>It shows these as they were <em>up to and including one layer</em>: files in newer layers are ignored. By default this is the newest layer below the top
+layer, so that only archived content is exported; another layer can be chosen with <code>--up-to-layer</code>. Because a layer is created when the previous one
+is full, the export shows the state at the moment the next layer was created. The job reports that moment (<code>stateAt</code>), and which of the requested
+objects have changes in newer layers, so that their current state differs from the exported one.</p>
+<div class="admonition warning">
+<p class="admonition-title">All exported files come from the archives, not from the database</p>
+<p>Every exported file is extracted from the archive of its layer, also the files of which the vault keeps a copy in its database (the
+inventories and their sidecars). The database copies are only used afterwards, to compare them with the exported inventories (see
+<a href="#the-export-job">The export job</a>). This way, the export shows what is actually in the archives.</p>
+<p>As a consequence, exporting a single object usually means retrieving more than one layer: the files directly in the storage root and in the
+<code>extensions</code> directory were written when the vault was created, so they are in one of its oldest layers, and the versions of the object may be
+spread over several other layers. Each of these layers is recalled from tape if needed and downloaded as a whole, so even a small export can
+take long and needs disk space for the archives of several layers.</p>
+</div>
+<h2 id="before-you-start">Before you start<a class="headerlink" href="#before-you-start" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Enable exporting</strong>: set <code>dataVault.export.enabled</code> to <code>true</code> and <code>dataVault.export.root</code> to a directory, and restart the service. The directory
+  is checked when an export is requested, not at startup, so that the service starts when it is on a disk that is absent.</li>
+<li><strong>Disk space</strong>: the export directory needs room for the exported files, which for <code>--all</code> is the size of the whole vault, and for the archives being
+  downloaded: one for each of at most <code>maxParallelDownloads</code> layers at the same time. A separate, temporary disk is the intended place.</li>
+<li><strong>Include the latest changes</strong>: the default boundary is the newest layer below the top layer. To include what is now in the top layer, first create
+  a new top layer with <code>layer new</code>, and wait until the previous top layer is <code>ARCHIVED</code> (<code>layer status &lt;ID&gt;</code>).</li>
+</ul>
+<h2 id="requesting-an-export">Requesting an export<a class="headerlink" href="#requesting-an-export" title="Permanent link">&para;</a></h2>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; ocfl export &lt;object-id&gt; &lt;object-id&gt; ...
+data-vault -r &lt;storageRoot&gt; ocfl export --from-file &lt;file-with-object-ids&gt;
+data-vault -r &lt;storageRoot&gt; ocfl export --all --up-to-layer &lt;layer-id&gt;</code></pre>
+<p>The command creates an export job and prints it, with the path of the storage root on the server. An export is refused (409 Conflict) while:</p>
+<ul>
+<li>another export job is unfinished: only one export can run at a time;</li>
+<li>a reopen job is pending or running;</li>
+<li>a layer up to and including the boundary is not <code>ARCHIVED</code>.</li>
+</ul>
+<p>While an export job is unfinished, layers cannot be reopened. Objects that do not exist, or that have no files up to the boundary because they were
+created later, are refused (400 Bad Request); the response lists them.</p>
+<h2 id="the-export-job">The export job<a class="headerlink" href="#the-export-job" title="Permanent link">&para;</a></h2>
+<p>Follow the job with <code>ocfl export status &lt;job-id&gt;</code>. It goes through three phases:</p>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SELECTING</td>
+<td>The job finds, for every file to export, the layer that holds the version that counts, and writes a list of files per layer.</td>
+</tr>
+<tr>
+<td>FETCHING</td>
+<td>The job requests the recall of every archive that is on tape, and then downloads the archives and extracts the listed files, at most <code>maxParallelDownloads</code> layers at a time.</td>
+</tr>
+<tr>
+<td>CHECKING</td>
+<td>The job checks that every listed file is there, and compares the inventories of the exported objects with the copies in the database.</td>
+</tr>
+</tbody>
+</table>
+<p>The status shows the progress per layer:</p>
+<table>
+<thead>
+<tr>
+<th>Layer state</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PENDING</td>
+<td>Not started yet, or postponed because of a moratorium on network actions towards the archive (the message says so); it is retried later.</td>
+</tr>
+<tr>
+<td>RECALLING</td>
+<td>Waiting until the archive has been recalled from tape. This can take hours or days; the job fails if it takes longer than <code>maxRecallWait</code>.</td>
+</tr>
+<tr>
+<td>DOWNLOADING</td>
+<td>The archive is being downloaded.</td>
+</tr>
+<tr>
+<td>EXTRACTING</td>
+<td>The listed files are being extracted from the archive.</td>
+</tr>
+<tr>
+<td>DONE</td>
+<td>The files of this layer are in the export.</td>
+</tr>
+<tr>
+<td>FAILED</td>
+<td>The files of this layer could not be exported; the message says why. The job then fails as well.</td>
+</tr>
+</tbody>
+</table>
+<p>When the service is restarted, an unfinished job is resumed: layers that are <code>DONE</code> are not fetched again, and recalls that were requested are not
+requested again. If a layer fails, for example because a volume of its archive is damaged, the whole job becomes <code>FAILED</code>. A failed job cannot be
+resumed: delete it and request the export again.</p>
+<p>An exported inventory that differs from the copy in the database does not make the job fail: it is reported as a warning in the status. Look into each
+warning: either the database copy or the archived inventory is not what it should be.</p>
+<p>The directory of a job (<code>&lt;export root&gt;/&lt;job-id&gt;</code>) contains:</p>
+<table>
+<thead>
+<tr>
+<th>Directory</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>root</code></td>
+<td>The exported OCFL storage root.</td>
+</tr>
+<tr>
+<td><code>work</code></td>
+<td>The lists of files per layer, used by the job; they can be ignored.</td>
+</tr>
+<tr>
+<td><code>transfer</code></td>
+<td>The archives being downloaded; each is deleted once its files have been extracted.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="validating-the-export">Validating the export<a class="headerlink" href="#validating-the-export" title="Permanent link">&para;</a></h2>
+<p>When the job is <code>DONE</code>, validate the storage root on the server with <a href="https://github.com/pwinckles/rocfl" target="_blank">rocfl</a>:</p>
+<pre class="highlight"><code class="language-bash">rocfl -r &lt;export root&gt;/&lt;job-id&gt;/root validate</code></pre>
+<p>rocfl validates the storage hierarchy and every object in it. Among other things, it checks the fixity of every file in the export against the
+digests in the inventories, so that damaged content in an archive is found. It warns about the extension <code>object-version-properties</code> in the objects
+(W013), which DANS defines itself; these warnings can be ignored.</p>
+<p>The validator must support the storage layout of the vault,
+<a href="https://ocfl.github.io/extensions/0007-n-tuple-omit-prefix-storage-layout.html" target="_blank">0007-n-tuple-omit-prefix-storage-layout</a>,
+because it locates the objects with it. Not every validator does: <code>ocfl-validate.py</code> from
+<a href="https://github.com/zimeon/ocfl-py" target="_blank">ocfl-py</a> (version 2.1.0) only supports the layouts 0002 and 0003, and rejects the storage root
+(error E071, which its command line does not show: it only exits with status 1). It can still validate the object directories one by one.</p>
+<h2 id="cancelling-and-deleting">Cancelling and deleting<a class="headerlink" href="#cancelling-and-deleting" title="Permanent link">&para;</a></h2>
+<p><code>ocfl export cancel &lt;job-id&gt;</code> stops an unfinished job: it stops waiting for recalls (recalls that were already requested are not withdrawn), stops
+running downloads and extractions, deletes the directory of the job and becomes <code>CANCELLED</code>. Until then, no new export can be requested and no layer
+can be reopened.</p>
+<p>When you are done with an export, remove it with <code>ocfl export delete &lt;job-id&gt;</code>. This deletes the directory of the job and the job itself. It also
+works when the directory no longer exists, for example because the temporary disk has been removed. Jobs are kept until they are deleted; <code>ocfl export
+list</code> shows all of them, and whether their directories still exist.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../purge/" class="btn btn-neutral float-left" title="Purging objects"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../closing-off/" class="btn btn-neutral float-right" title="Closing off a storage root">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/DANS-KNAW/dd-data-vault" class="fa fa-code-fork" style="color: #fcfcfc"> DANS-KNAW/dd-data-vault</a>
+        </span>
+    
+    
+      <span><a href="../purge/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../closing-off/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "..";</script>
+    <script src="../js/theme_extra.js"></script>
+    <script src="../js/theme.js"></script>
+      <script src="../javascripts/extra.js"></script>
+      <script src="../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

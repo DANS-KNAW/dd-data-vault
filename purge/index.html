@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <link rel="shortcut icon" href="../img/favicon.ico" />
+    <title>Purging objects - dd-data-vault</title>
+    <link rel="stylesheet" href="../css/theme.css" />
+    <link rel="stylesheet" href="../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+        <link href="../stylesheets/extra.css" rel="stylesheet" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Purging objects";
+        var mkdocs_page_input_path = "purge.md";
+        var mkdocs_page_url = null;
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href=".." class="icon icon-home"> dd-data-vault
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption"><span class="caption-text">Manual</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="..">Description</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../installation/">Installation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../config/">Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../to-api/">API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../context/">Context</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../item-store-api/">Item store API</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">Purging objects</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#before-you-start">Before you start</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#stage-1-restage">Stage 1: restage</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#stage-2-purge">Stage 2: purge</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#stage-3-re-archive-and-delete">Stage 3: re-archive and delete</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#the-changelog">The changelog</a>
+    </li>
+    </ul>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../export/">Exporting objects</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../closing-off/">Closing off a storage root</a>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Development</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../dev/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../test-db/">Database for testing</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../test-dmftar/">Testing with dmftar</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../build-warnings/">Build warnings</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="..">dd-data-vault</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href=".." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Manual</li>
+      <li class="breadcrumb-item active">Purging objects</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/DANS-KNAW/dd-data-vault/edit/master/docs/purge.md">Edit on DANS-KNAW/dd-data-vault</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="purging-objects">Purging objects<a class="headerlink" href="#purging-objects" title="Permanent link">&para;</a></h1>
+<p>Normally, nothing is ever removed from a Data Vault: a new version of an object is added on top of the old ones, and layers are archived (for example, on
+tape) once they are full. Sometimes an object must nevertheless be removed completely, for example because it contains personal data that must be
+deleted by law. This is called <em>purging</em> the object. A purge cannot be undone.</p>
+<p>An object may be spread over several layers, most of which are archived. A purge therefore takes three stages, each started explicitly by an
+operator with the <a href="https://dans-knaw.github.io/dd-data-vault-cli/description/#reopening-the-layers-of-an-object" target="_blank">dd-data-vault-cli</a> and each safe to repeat:</p>
+<ol>
+<li><strong>Restage</strong>: block the object and reopen every layer that contains it.</li>
+<li><strong>Purge</strong>: delete the object from those layers, in a purge job.</li>
+<li><strong>Re-archive</strong>: close and rearchive the changed layers that still contain other items, and delete the ones that are now empty.</li>
+</ol>
+<p>Who may request a purge and who approves it is part of the organizational procedure, not of the software. Get the approval before stage 2; the
+reason that you give in stage 2 can refer to it, for example with a ticket number.</p>
+<h2 id="before-you-start">Before you start<a class="headerlink" href="#before-you-start" title="Permanent link">&para;</a></h2>
+<p>Every layer that is reopened needs disk space on the server until it has been rearchived: room for the downloaded archive (<code>localTransferRoot</code> of the
+DMFTAR archive provider) and for the unpacked layer (<code>stagingRoot</code>). See how many archived layers contain the object:</p>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; layer list-ids --for-object &lt;object-id&gt; --archived</code></pre>
+<p>and check that there is enough free space for them.</p>
+<h2 id="stage-1-restage">Stage 1: restage<a class="headerlink" href="#stage-1-restage" title="Permanent link">&para;</a></h2>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; layer reopen --for-object &lt;object-id&gt;</code></pre>
+<p>This blocks the object, so that no new versions of it are imported, and requests a reopen job for every layer that contains anything of the object and
+is not <code>OPEN</code>. Reopening an archived layer can take hours or days, because its archive may first have to be recalled from tape (see
+<a href="../#layer-reopen-jobs">Layer reopen jobs</a>). Repeat the command to follow the progress; it does not request anything twice. If a reopen job
+has failed, for example because the recall took longer than <code>maxRecallWait</code>, its <code>latestJob</code> in the output shows the message, and repeating the command
+requests a new reopen job for that layer. Stage 1 is done when the command reports that all layers of the object are <code>OPEN</code>.</p>
+<p>The restart of the service that is needed to enable purging (see stage 2) can be done during stage 1: reopen jobs that were interrupted by the
+restart are resumed.</p>
+<p>The object stays blocked until it is purged. To abandon the purge, clear the block with <code>ocfl clear-object-block &lt;object-id&gt;</code> and close and rearchive
+the reopened layers as in stage 3.</p>
+<h2 id="stage-2-purge">Stage 2: purge<a class="headerlink" href="#stage-2-purge" title="Permanent link">&para;</a></h2>
+<p>Purging is disabled by default. Enable it in the configuration (<code>dataVault.purge.enabled: true</code>) and restart the service. (Disable it again when the
+purge is done.) The setting only controls whether the service accepts new purge requests: purge jobs that were already requested are run, and
+finished, also when purging is disabled, for instance a job that was interrupted by a restart of the service. Then start the purge:</p>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; ocfl purge-object &lt;object-id&gt; \
+  --reason "&lt;reason, e.g. a ticket number&gt;" --wait</code></pre>
+<p>The command asks you to confirm by typing the object ID (unless <code>--yes</code> is given). The service refuses the request, without changing anything, if
+purging is disabled, if the object does not exist or is not blocked, if there already is an unfinished purge job for it, or if not every layer that
+contains it is <code>OPEN</code>.</p>
+<p>Otherwise, the service creates a purge job, which runs in the background. Purge jobs run one at a time. When a purge job starts, no new imports are
+started anymore; the purge job first waits for running imports to finish, and <code>layer new</code> waits until the purge job has finished. Imports continue
+afterwards, also if the purge job fails. The purge job:</p>
+<ol>
+<li>checks again that the object is blocked and that all its layers are <code>OPEN</code>; if not, it fails without changing anything;</li>
+<li>deletes the object from every layer;</li>
+<li>adds a line to <code>changelog.txt</code> in the root of the storage root, with the date and time, the object ID, the reason and the id of the purge job;</li>
+<li>deletes the record of the object from the database, which also removes the block.</li>
+</ol>
+<p>If the purge job fails halfway, for example because of an I/O error, the changes in the database are rolled back, but files already deleted from the
+layers stay deleted. Repeat the purge to complete it. A purge job that was interrupted by a restart of the service is resumed automatically.</p>
+<p>Until the purge has been completed, the top layer on disk does not match the database. At startup the service checks the top layer against the
+database (<code>initChecks.topLayerListingRecords</code>), but leaves out the items of objects whose latest purge job is unfinished or has failed: files and
+directories that are missing on disk under the object's root path, and a <code>changelog.txt</code> that is missing in the database. It logs a warning about
+them and starts, so that the purge can be resumed or repeated. Any other mismatch still stops the service.</p>
+<p>Do not close layers while a purge job runs: the job then fails, and the layer must be reopened before the purge is repeated.</p>
+<p>With <code>--wait</code> the command waits until the purge job has finished. Otherwise, follow it with:</p>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; ocfl purge-status &lt;object-id&gt;</code></pre>
+<p>A finished purge job lists the layers from which the object was removed, other than the top layer:</p>
+<ul>
+<li><code>layersToRearchive</code>: layers that still contain other objects;</li>
+<li><code>emptyLayers</code>: layers that contained only the purged object and are now empty.</li>
+</ul>
+<p>After the purge, an object with the same ID can be imported again. It starts at version 1.</p>
+<h2 id="stage-3-re-archive-and-delete">Stage 3: re-archive and delete<a class="headerlink" href="#stage-3-re-archive-and-delete" title="Permanent link">&para;</a></h2>
+<p>Until they are rearchived, the archives of the changed layers still contain the purged object. Close and rearchive each layer in <code>layersToRearchive</code>:</p>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; layer close &lt;layer-id&gt;
+data-vault -r &lt;storageRoot&gt; layer rearchive &lt;layer-id&gt;</code></pre>
+<p>The archive job checks the layer before it overwrites the old archive, and keeps the old archive aside until the new one is in place. Follow it with
+<code>layer status &lt;layer-id&gt;</code>.</p>
+<p>Delete each layer in <code>emptyLayers</code>, while it is still <code>OPEN</code> (or <code>CLOSED</code>):</p>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; layer delete-empty &lt;layer-id&gt;</code></pre>
+<p>This deletes the layer's archive, its staging directory and its records, and cannot be undone. Only a layer without items, other than the top layer,
+can be deleted, and not while it has an unfinished archive or reopen job. An empty layer cannot be archived or rearchived: its archive would contain
+nothing but <a href="../#dmftar-optional">padding</a>, so the request is refused with a message that points to <code>layer delete-empty</code>. For the same reason, <code>layer new</code> is refused
+while the top layer is empty. If a deletion is interrupted, for example by a lost connection to the archive host, repeat it; if the service stopped
+before the deletion was complete, the service completes it at startup.</p>
+<p>If the list of changed layers is not available, close and rearchive every <code>OPEN</code> layer other than the top layer
+(<code>layer list-ids --open</code>, <code>layer top</code>), and delete those for which the rearchive request is refused because they are empty. The top layer cannot be closed.</p>
+<p>Stage 3 is done when every layer in <code>layersToRearchive</code> is <code>ARCHIVED</code> and its latest job (<code>latestJob</code> in <code>layer status &lt;layer-id&gt;</code>) has succeeded, and
+<code>layer status</code> reports every layer in <code>emptyLayers</code> as not found. If purging was enabled only for this purge, disable it again and restart the service.</p>
+<p>The changed top layer is not rearchived in stage 3: it no longer contains the object, and is archived as usual when it is full.</p>
+<h2 id="the-changelog">The changelog<a class="headerlink" href="#the-changelog" title="Permanent link">&para;</a></h2>
+<p><code>changelog.txt</code> in the root of the storage root records the changes that the OCFL objects themselves do not record, such as purges. It has a header
+line and then one line per change, oldest first, for example (without the backslash and newline):</p>
+<pre class="highlight"><code>2026-12-03T14:05:12Z PURGE urn:nbn:nl:ui:13-xxxx reason: \
+   "Personal data that must be removed (ticket DD-1234)" job: 0b6c...</code></pre>
+<p>Like any other file, it is stored in the layers; its latest copy is in the layer that was the top layer at the time of the last purge.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../item-store-api/" class="btn btn-neutral float-left" title="Item store API"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../export/" class="btn btn-neutral float-right" title="Exporting objects">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/DANS-KNAW/dd-data-vault" class="fa fa-code-fork" style="color: #fcfcfc"> DANS-KNAW/dd-data-vault</a>
+        </span>
+    
+    
+      <span><a href="../item-store-api/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../export/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "..";</script>
+    <script src="../js/theme_extra.js"></script>
+    <script src="../js/theme.js"></script>
+      <script src="../javascripts/extra.js"></script>
+      <script src="../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>

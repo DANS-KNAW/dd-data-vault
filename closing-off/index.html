@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <link rel="shortcut icon" href="../img/favicon.ico" />
+    <title>Closing off a storage root - dd-data-vault</title>
+    <link rel="stylesheet" href="../css/theme.css" />
+    <link rel="stylesheet" href="../css/theme_extra.css" />
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" />
+        <link href="../stylesheets/extra.css" rel="stylesheet" />
+    
+      <script>
+        // Current page data
+        var mkdocs_page_name = "Closing off a storage root";
+        var mkdocs_page_input_path = "closing-off.md";
+        var mkdocs_page_url = null;
+      </script>
+    
+    <!--[if lt IE 9]>
+      <script src="../js/html5shiv.min.js"></script>
+    <![endif]-->
+      <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+      <script>hljs.highlightAll();</script> 
+</head>
+
+<body class="wy-body-for-nav" role="document">
+
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side stickynav">
+    <div class="wy-side-scroll">
+      <div class="wy-side-nav-search">
+          <a href=".." class="icon icon-home"> dd-data-vault
+        </a><div role="search">
+  <form id ="rtd-search-form" class="wy-form" action="../search.html" method="get">
+      <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" title="Type search term here" />
+  </form>
+</div>
+      </div>
+
+      <div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption"><span class="caption-text">Manual</span></p>
+              <ul class="current">
+                  <li class="toctree-l1"><a class="reference internal" href="..">Description</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../installation/">Installation</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../config/">Configuration</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../to-api/">API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../context/">Context</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../item-store-api/">Item store API</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../purge/">Purging objects</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../export/">Exporting objects</a>
+                  </li>
+                  <li class="toctree-l1 current"><a class="reference internal current" href="#">Closing off a storage root</a>
+    <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#step-1-stop-writing-to-the-storage-root">Step 1: stop writing to the storage root</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#step-2-finish-or-abandon-purges">Step 2: finish or abandon purges</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#step-3-archive-all-other-layers">Step 3: archive all other layers</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#step-4-archive-the-top-layer">Step 4: archive the top layer</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#step-5-check">Step 5: check</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#step-6-stop-the-service">Step 6: stop the service</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#what-to-hand-over">What to hand over</a>
+    </li>
+    </ul>
+                  </li>
+              </ul>
+              <p class="caption"><span class="caption-text">Development</span></p>
+              <ul>
+                  <li class="toctree-l1"><a class="reference internal" href="../dev/">Overview</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../test-db/">Database for testing</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../test-dmftar/">Testing with dmftar</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../build-warnings/">Build warnings</a>
+                  </li>
+              </ul>
+      </div>
+    </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap">
+      <nav class="wy-nav-top" role="navigation" aria-label="Mobile navigation menu">
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="..">dd-data-vault</a>
+        
+      </nav>
+      <div class="wy-nav-content">
+        <div class="rst-content"><div role="navigation" aria-label="breadcrumbs navigation">
+  <ul class="wy-breadcrumbs">
+    <li><a href=".." class="icon icon-home" aria-label="Docs"></a></li>
+          <li class="breadcrumb-item">Manual</li>
+      <li class="breadcrumb-item active">Closing off a storage root</li>
+    <li class="wy-breadcrumbs-aside">
+          <a href="https://github.com/DANS-KNAW/dd-data-vault/edit/master/docs/closing-off.md">Edit on DANS-KNAW/dd-data-vault</a>
+    </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+            <div class="section" itemprop="articleBody">
+              
+                <h1 id="closing-off-a-storage-root">Closing off a storage root<a class="headerlink" href="#closing-off-a-storage-root" title="Permanent link">&para;</a></h1>
+<p>A storage root is <em>closed off</em> when everything in it has been archived, so that its layer archives together hold the complete OCFL repository and
+nothing is written to it anymore. This is needed when a storage root is retired, for example because the organization that manages it stops, and its
+holdings are handed over to another organization. The archives can then be read without dd-data-vault: extract them in the order of their layer IDs (see
+the <a href="https://dans-knaw.github.io/dans-datastation-architecture/data-vault-storage-root/" target="_blank">Data Vault Storage Root</a> specification).</p>
+<p>The top layer cannot be closed or archived on request (<code>layer close</code>, <code>layer archive</code> and <code>layer rearchive</code> refuse it with <code>400</code>). It is closed and
+archived only when a new top layer is created. Closing off a storage root therefore means: make sure that every other layer is <code>ARCHIVED</code>, and then
+create a new top layer, which stays empty. An empty top layer contains only the root directory, nothing of the OCFL repository, so it does not have to
+be archived.</p>
+<p>The steps below use the <a href="https://dans-knaw.github.io/dd-data-vault-cli/" target="_blank">dd-data-vault-cli</a>. Each of them can be repeated.</p>
+<h2 id="step-1-stop-writing-to-the-storage-root">Step 1: stop writing to the storage root<a class="headerlink" href="#step-1-stop-writing-to-the-storage-root" title="Permanent link">&para;</a></h2>
+<p>Stop delivering batches to the inbox of the storage root, for example by stopping the transfer service that delivers them, and wait until all imports
+have finished:</p>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; import list --pending --running --short</code></pre>
+<p>The list must be empty. Look at the failed imports (<code>import list --failed</code>): an object whose import failed is not in the storage root, or not in its
+latest version. Restage and import it again (<code>import restage-failed</code>), or record that it was not imported.</p>
+<p>From now on, do not run commands that change the storage root, such as <code>object-property set</code> or the <code>itemstore</code> commands.</p>
+<h2 id="step-2-finish-or-abandon-purges">Step 2: finish or abandon purges<a class="headerlink" href="#step-2-finish-or-abandon-purges" title="Permanent link">&para;</a></h2>
+<p>An object that is in the middle of a <a href="../purge/">purge</a> is blocked. List the blocked objects:</p>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; ocfl list-objects --blocked</code></pre>
+<p>For each of them, check with <code>ocfl purge-status &lt;object-id&gt;</code> whether a purge is in progress. Finish it, including stage 3, or abandon it as described
+under <a href="../purge/#stage-1-restage">stage 1</a>. An object can also be blocked for other reasons; such an object stays as it is.</p>
+<h2 id="step-3-archive-all-other-layers">Step 3: archive all other layers<a class="headerlink" href="#step-3-archive-all-other-layers" title="Permanent link">&para;</a></h2>
+<p>Every layer other than the top layer must be <code>ARCHIVED</code>. List the layers that are not:</p>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; layer top
+data-vault -r &lt;storageRoot&gt; layer list-ids --open --closed</code></pre>
+<p>The second command lists the top layer too; ignore it. For each other layer, look at <code>layer status &lt;layer-id&gt;</code>:</p>
+<ul>
+<li>
+<p>An <code>OPEN</code> layer has been reopened, for example for a purge. Close and rearchive it:</p>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; layer close &lt;layer-id&gt;
+data-vault -r &lt;storageRoot&gt; layer rearchive &lt;layer-id&gt;</code></pre>
+<p>If the rearchive is refused because the layer is empty, delete it with <code>layer delete-empty &lt;layer-id&gt;</code> instead.</p>
+</li>
+<li>
+<p>A <code>CLOSED</code> layer is waiting to be archived or its archive job has failed (<code>latestJob</code>). If the job has failed, find out why, then request the
+  archiving again with <code>layer archive &lt;layer-id&gt;</code>, or with <code>layer rearchive &lt;layer-id&gt;</code> if the layer had been reopened (it already has an archive).</p>
+</li>
+</ul>
+<p>Wait until the second command lists only the top layer.</p>
+<h2 id="step-4-archive-the-top-layer">Step 4: archive the top layer<a class="headerlink" href="#step-4-archive-the-top-layer" title="Permanent link">&para;</a></h2>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; layer new</code></pre>
+<p>Confirm with <code>y</code> when asked (or add <code>--yes</code>). This creates a new, empty top layer and starts the archive job of the old one. Follow that job until the old top
+layer is <code>ARCHIVED</code> and its <code>latestJob</code> has status <code>SUCCESS</code>:</p>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; layer status &lt;old-top-layer-id&gt;</code></pre>
+<p>If <code>layer new</code> is refused because the top layer contains no items, there is nothing to archive: the top layer was already replaced by an empty one
+(or a purge has emptied it). Continue with step 5.</p>
+<h2 id="step-5-check">Step 5: check<a class="headerlink" href="#step-5-check" title="Permanent link">&para;</a></h2>
+<ol>
+<li><code>layer list-ids --open --closed</code> lists only the new top layer.</li>
+<li>
+<p>Check that the layer IDs in the database are the same as the layers on storage:</p>
+<pre class="highlight"><code class="language-bash">data-vault -r &lt;storageRoot&gt; consistency-check new --check-layer-ids
+data-vault -r &lt;storageRoot&gt; consistency-check get &lt;check-id&gt;</code></pre>
+</li>
+<li>
+<p>Optionally, check the listing records of the layer that was archived last (<code>consistency-check new --layer &lt;old-top-layer-id&gt;</code>). For an archived
+   layer this compares the archive with the database, so the archive must first be recalled from tape, which can take a long time.</p>
+</li>
+</ol>
+<h2 id="step-6-stop-the-service">Step 6: stop the service<a class="headerlink" href="#step-6-stop-the-service" title="Permanent link">&para;</a></h2>
+<p>Stop the service and make sure that it is not started again, so that nothing is written to the storage root anymore:</p>
+<pre class="highlight"><code class="language-bash">sudo systemctl stop dd-data-vault@&lt;instance&gt;
+sudo systemctl disable dd-data-vault@&lt;instance&gt;</code></pre>
+<h2 id="what-to-hand-over">What to hand over<a class="headerlink" href="#what-to-hand-over" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The layer archives: the directory <code>archiveRoot</code> of the archive provider (see <a href="../#dmftar-optional">DMFTAR</a>) on the archive host, with one archive
+  per layer, named after the layer ID. The archive of a layer whose content is smaller than the minimal archive size contains a file <code>__PADDING__</code>, which is not part of the
+  OCFL repository: delete it after extracting the layers.</li>
+<li>The list of layer IDs (<code>layer list-ids --archived</code>), so that the receiver can check that the set is complete.</li>
+<li>The <a href="https://dans-knaw.github.io/dans-datastation-architecture/data-vault-storage-root/" target="_blank">Data Vault Storage Root</a> specification. <code>changelog.txt</code> in the root of the storage root records the
+  purged objects; it is in the archives like any other file.</li>
+</ul>
+<p>The large objects that the objects refer to are not in the storage root, but in its LOB store, which must be handed over separately.</p>
+<p>The empty top layer, the database and the files in the staging area are not part of the holdings. Keep them until the receiver has confirmed that the
+archives are complete. As long as they exist, the storage root can be used again: start the service, and imports go to the empty top layer.</p>
+              
+            </div>
+          </div><footer>
+    <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
+        <a href="../export/" class="btn btn-neutral float-left" title="Exporting objects"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../dev/" class="btn btn-neutral float-right" title="Overview">Next <span class="icon icon-circle-arrow-right"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <!-- Copyright etc -->
+  </div>
+
+  Built with <a href="https://www.mkdocs.org/">MkDocs</a> using a <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a> provided by <a href="https://readthedocs.org">Read the Docs</a>.
+</footer>
+          
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+
+  <div class="rst-versions" role="note" aria-label="Versions">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    
+        <span>
+          <a href="https://github.com/DANS-KNAW/dd-data-vault" class="fa fa-code-fork" style="color: #fcfcfc"> DANS-KNAW/dd-data-vault</a>
+        </span>
+    
+    
+      <span><a href="../export/" style="color: #fcfcfc">&laquo; Previous</a></span>
+    
+    
+      <span><a href="../dev/" style="color: #fcfcfc">Next &raquo;</a></span>
+    
+  </span>
+</div>
+    <script src="../js/jquery-3.6.0.min.js"></script>
+    <script>var base_url = "..";</script>
+    <script src="../js/theme_extra.js"></script>
+    <script src="../js/theme.js"></script>
+      <script src="../javascripts/extra.js"></script>
+      <script src="../search/main.js"></script>
+    <script>
+        jQuery(function () {
+            SphinxRtdTheme.Navigation.enable(true);
+        });
+    </script>
+
+</body>
+</html>
